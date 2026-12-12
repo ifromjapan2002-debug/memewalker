@@ -1,0 +1,334 @@
+name: Build Meme Walker ARKit Test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Prepare Xcode project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p arkit-test/Sources
+          cd arkit-test
+          cat > Sources/App.swift <<'MW_SWIFT_EOF'
+          import UIKit
+          import ARKit
+          import SceneKit
+          import simd
+          
+          @main
+          final class AppDelegate: UIResponder, UIApplicationDelegate {}
+          
+          final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+              var window: UIWindow?
+              func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+                  guard let ws = scene as? UIWindowScene else { return }
+                  let w = UIWindow(windowScene: ws)
+                  w.rootViewController = ARTestController()
+                  w.makeKeyAndVisible()
+                  window = w
+              }
+          }
+          
+          final class ARTestController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
+              private let ar = ARSCNView(frame: .zero)
+              private let status = UILabel()
+              private let hint = UILabel()
+              private let place = UIButton(type: .system)
+              private let reset = UIButton(type: .system)
+              private let sizeButton = UIButton(type: .system)
+              private let modeButton = UIButton(type: .system)
+              private var anchor: ARAnchor?
+              private var estimated = false
+              private var sizes: [Float] = [0.25, 0.60, 1.70]
+              private var sizeIndex = 0
+              private var trackingNormal = false
+              private var lastTime: TimeInterval = 0
+              private var frames = 0
+              private var fps: Double = 0
+              private var interruptions = 0
+              private var running = false
+              private var notice = "床や机を映してゆっくり動かしてください。"
+              private var height: Float { sizes[sizeIndex] }
+              private let anchorName = "MemeWalkerFixedReference"
+          
+              override func viewDidLoad() {
+                  super.viewDidLoad()
+                  view.backgroundColor = .black
+                  ar.translatesAutoresizingMaskIntoConstraints = false
+                  ar.scene = SCNScene()
+                  ar.delegate = self
+                  ar.session.delegate = self
+                  ar.session.delegateQueue = .main
+                  ar.automaticallyUpdatesLighting = true
+                  ar.antialiasingMode = .multisampling2X
+                  ar.preferredFramesPerSecond = 60
+                  view.addSubview(ar)
+                  NSLayoutConstraint.activate([
+                      ar.leadingAnchor.constraint(equalTo: view.leadingAnchor), ar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                      ar.topAnchor.constraint(equalTo: view.topAnchor), ar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+                  ])
+                  status.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+                  status.numberOfLines = 0
+                  status.textColor = .white
+                  hint.font = .systemFont(ofSize: 13)
+                  hint.numberOfLines = 0
+                  hint.textColor = .white
+                  hint.text = notice
+                  let heading = UILabel()
+                  heading.text = "MEME WALKER · ARKit Test 0.1"
+                  heading.font = .systemFont(ofSize: 16, weight: .bold)
+                  heading.textColor = .white
+                  let top = UIStackView(arrangedSubviews: [heading, status, hint])
+                  top.axis = .vertical; top.spacing = 5
+                  top.isLayoutMarginsRelativeArrangement = true
+                  top.layoutMargins = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+                  top.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+                  top.layer.cornerRadius = 14
+                  top.translatesAutoresizingMaskIntoConstraints = false
+                  view.addSubview(top)
+                  configure(place, "中央に配置", #selector(placeAtCenter))
+                  configure(reset, "追跡リセット", #selector(resetTracking))
+                  configure(sizeButton, "高さ 25cm", #selector(changeSize))
+                  configure(modeButton, "認識済み平面", #selector(changeMode))
+                  let a = UIStackView(arrangedSubviews: [place, reset]); a.spacing = 8; a.distribution = .fillEqually
+                  let b = UIStackView(arrangedSubviews: [sizeButton, modeButton]); b.spacing = 8; b.distribution = .fillEqually
+                  let bottom = UIStackView(arrangedSubviews: [a,b]); bottom.axis = .vertical; bottom.spacing = 8
+                  bottom.translatesAutoresizingMaskIntoConstraints = false
+                  view.addSubview(bottom)
+                  let cross = UILabel(); cross.text = "+"; cross.font = .systemFont(ofSize: 29, weight: .light); cross.textColor = .white
+                  cross.translatesAutoresizingMaskIntoConstraints = false; cross.isUserInteractionEnabled = false
+                  view.addSubview(cross)
+                  let safe = view.safeAreaLayoutGuide
+                  NSLayoutConstraint.activate([
+                      top.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8), top.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12), top.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
+                      bottom.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12), bottom.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12), bottom.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
+                      cross.centerXAnchor.constraint(equalTo: ar.centerXAnchor), cross.centerYAnchor.constraint(equalTo: ar.centerYAnchor)
+                  ])
+                  let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+                  ar.addGestureRecognizer(tap)
+                  place.isEnabled = false
+                  status.text = "準備中"
+              }
+              private func configure(_ button: UIButton, _ title: String, _ selector: Selector) {
+                  button.setTitle(title, for: .normal)
+                  button.setTitleColor(.white, for: .normal)
+                  button.setTitleColor(.lightGray, for: .disabled)
+                  button.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+                  button.backgroundColor = UIColor(red: 0.09, green: 0.20, blue: 0.25, alpha: 0.93)
+                  button.layer.cornerRadius = 12
+                  button.heightAnchor.constraint(equalToConstant: 46).isActive = true
+                  button.addTarget(self, action: selector, for: .touchUpInside)
+              }
+              override func viewDidAppear(_ animated: Bool) {
+                  super.viewDidAppear(animated)
+                  guard ARWorldTrackingConfiguration.isSupported else {
+                      status.text = "この端末はARKitの世界追跡に非対応です。"; reset.isEnabled = false; return
+                  }
+                  if !running { start(resetWorld: false) }
+              }
+              override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); ar.session.pause(); running = false }
+              private func start(resetWorld: Bool) {
+                  let configuration = ARWorldTrackingConfiguration()
+                  configuration.worldAlignment = .gravity
+                  configuration.planeDetection = [.horizontal]
+                  configuration.isLightEstimationEnabled = true
+                  configuration.environmentTexturing = .none
+                  trackingNormal = false; place.isEnabled = false; lastTime = 0; frames = 0; fps = 0
+                  if resetWorld { anchor = nil; ar.session.run(configuration, options: [.resetTracking, .removeExistingAnchors]) }
+                  else { ar.session.run(configuration) }
+                  running = true
+              }
+              @objc private func resetTracking() {
+                  guard ARWorldTrackingConfiguration.isSupported else { return }
+                  notice = "追跡をリセットしました。床や机を映してください。"; hint.text = notice
+                  interruptions = 0; start(resetWorld: true)
+              }
+              @objc private func changeMode() {
+                  estimated.toggle()
+                  modeButton.setTitle(estimated ? "推定平面も許可" : "認識済み平面", for: .normal)
+                  hint.text = estimated ? "推定平面は早く置けますが、位置の誤差が大きい場合があります。" : "認識済みの水平面にのみ配置します。"
+              }
+              @objc private func changeSize() {
+                  sizeIndex = (sizeIndex + 1) % sizes.count
+                  sizeButton.setTitle("高さ \(Int(height * 100 + 0.5))cm", for: .normal)
+                  if let anchor = anchor, let node = ar.node(for: anchor) {
+                      node.childNode(withName: "reference", recursively: false)?.scale = SCNVector3(height, height, height)
+                  }
+              }
+              @objc private func placeAtCenter() { placeAt(CGPoint(x: ar.bounds.midX, y: ar.bounds.midY)) }
+              @objc private func tapped(_ gesture: UITapGestureRecognizer) { placeAt(gesture.location(in: ar)) }
+              private func placeAt(_ point: CGPoint) {
+                  guard trackingNormal else { hint.text = "追跡が正常になるまで少し動かしてください。"; return }
+                  let target: ARRaycastQuery.Target = estimated ? .estimatedPlane : .existingPlaneGeometry
+                  guard let query = ar.raycastQuery(from: point, allowing: target, alignment: .horizontal),
+                        let hit = ar.session.raycast(query).first else {
+                      hint.text = "水平面が見つかりません。床や机を映し、再度配置してください。"; return
+                  }
+                  if let old = anchor { ar.session.remove(anchor: old) }
+                  // Freeze the one-time raycast position. No per-frame hit test or camera smoothing.
+                  var transform = matrix_identity_float4x4
+                  transform.columns.3 = hit.worldTransform.columns.3
+                  let newAnchor = ARAnchor(name: anchorName, transform: transform)
+                  anchor = newAnchor
+                  ar.session.add(anchor: newAnchor)
+                  hint.text = "固定済み。スマホを左右へ動かし、黄色い輪と床の位置関係を確認してください。"
+              }
+              func renderer(_ renderer: SCNSceneRenderer, didAdd node: SCNNode, for anchor: ARAnchor) {
+                  guard anchor.name == anchorName else { return }
+                  DispatchQueue.main.async { [weak self, weak node] in
+                      guard let self = self, let node = node, self.anchor?.identifier == anchor.identifier else { return }
+                      let reference = self.makeReference(); reference.name = "reference"
+                      reference.scale = SCNVector3(self.height, self.height, self.height)
+                      node.addChildNode(reference)
+                  }
+              }
+              private func makeReference() -> SCNNode {
+                  let root = SCNNode()
+                  func part(_ g: SCNGeometry, _ color: UIColor, _ position: SCNVector3) -> SCNNode {
+                      let material = SCNMaterial(); material.diffuse.contents = color; material.lightingModel = .constant
+                      g.materials = [material]
+                      let n = SCNNode(geometry: g); n.position = position; root.addChildNode(n); return n
+                  }
+                  let yellow = UIColor(red: 1, green: 0.83, blue: 0.15, alpha: 1)
+                  let blue = UIColor(red: 0.19, green: 0.67, blue: 0.82, alpha: 1)
+                  let ring = SCNTorus(ringRadius: 0.31, pipeRadius: 0.014)
+                  ring.ringSegmentCount = 48; ring.pipeSegmentCount = 8
+                  _ = part(ring, yellow, SCNVector3(0, 0.018, 0))
+                  _ = part(SCNBox(width: 0.58, height: 0.012, length: 0.018, chamferRadius: 0), yellow, SCNVector3(0, 0.012, 0))
+                  _ = part(SCNBox(width: 0.018, height: 0.012, length: 0.58, chamferRadius: 0), yellow, SCNVector3(0, 0.012, 0))
+                  _ = part(SCNBox(width: 0.33, height: 0.39, length: 0.23, chamferRadius: 0.025), blue, SCNVector3(0, 0.49, 0))
+                  _ = part(SCNBox(width: 0.32, height: 0.25, length: 0.25, chamferRadius: 0.03), .white, SCNVector3(0, 0.875, 0))
+                  for x: Float in [-0.10, 0.10] {
+                      _ = part(SCNBox(width: 0.13, height: 0.29, length: 0.14, chamferRadius: 0.012), blue, SCNVector3(x, 0.145, 0))
+                      _ = part(SCNBox(width: 0.055, height: 0.055, length: 0.018, chamferRadius: 0.006), .black, SCNVector3(x * 0.75, 0.9, 0.13))
+                  }
+                  for x: Float in [-0.235, 0.235] {
+                      _ = part(SCNBox(width: 0.10, height: 0.32, length: 0.13, chamferRadius: 0.012), blue, SCNVector3(x, 0.49, 0))
+                  }
+                  return root
+              }
+              private func trackingText(_ state: ARCamera.TrackingState) -> String {
+                  switch state {
+                  case .normal: return "正常"
+                  case .notAvailable: return "利用不可"
+                  case .limited(let reason):
+                      switch reason {
+                      case .initializing: return "初期化中"
+                      case .excessiveMotion: return "動きが速すぎる"
+                      case .insufficientFeatures: return "特徴点不足"
+                      case .relocalizing: return "再認識中"
+                      @unknown default: return "制限中"
+                      }
+                  }
+              }
+              func session(_ session: ARSession, cameraDidChangeTrackingState camera: ARCamera) {
+                  let wasNormal = trackingNormal
+                  if case .normal = camera.trackingState { trackingNormal = true } else { trackingNormal = false }
+                  if wasNormal && !trackingNormal { interruptions += 1 }
+                  place.isEnabled = trackingNormal
+              }
+              func session(_ session: ARSession, didUpdate frame: ARFrame) {
+                  frames += 1
+                  if lastTime == 0 { lastTime = frame.timestamp; frames = 0; return }
+                  let dt = frame.timestamp - lastTime
+                  guard dt >= 0.5 else { return }
+                  fps = Double(frames) / dt; frames = 0; lastTime = frame.timestamp
+                  let planes = frame.anchors.filter { $0 is ARPlaneAnchor }.count
+                  let features = frame.rawFeaturePoints?.points.count ?? 0
+                  status.text = "追跡: \(trackingText(frame.camera.trackingState)) / \(anchor == nil ? "未配置" : "固定済み")\nAR更新: \(Int(fps.rounded())) Hz | 平面: \(planes) | 特徴点: \(features)\n追跡制限への移行: \(interruptions) 回"
+              }
+              func sessionWasInterrupted(_ session: ARSession) { trackingNormal = false; place.isEnabled = false; hint.text = "ARが中断されました。" }
+              func sessionInterruptionEnded(_ session: ARSession) { hint.text = "元の場所を映して再認識してください。戻らない場合は追跡リセット。" }
+              func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+              func session(_ session: ARSession, didFailWithError error: Error) { trackingNormal = false; place.isEnabled = false; status.text = "ARエラー: \(error.localizedDescription)"; hint.text = "カメラ権限を確認し、追跡リセットを押してください。" }
+          }
+          MW_SWIFT_EOF
+          cat > project.yml <<'MW_PROJECT_EOF'
+          name: MemeWalkerARKit
+          options:
+            deploymentTarget:
+              iOS: '16.0'
+          settings:
+            base:
+              SWIFT_VERSION: '5.0'
+              CODE_SIGNING_ALLOWED: NO
+              CODE_SIGNING_REQUIRED: NO
+              TARGETED_DEVICE_FAMILY: '1'
+          targets:
+            MemeWalkerARKit:
+              type: application
+              platform: iOS
+              sources:
+                - Sources
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.memewalker.arkittest
+                  INFOPLIST_FILE: Info.plist
+                  GENERATE_INFOPLIST_FILE: NO
+                  MARKETING_VERSION: '0.1.0'
+                  CURRENT_PROJECT_VERSION: '1'
+              scheme: {}
+          MW_PROJECT_EOF
+          cat > Info.plist <<'MW_PLIST_EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleDevelopmentRegion</key><string>ja</string>
+          <key>CFBundleDisplayName</key><string>MW ARKit Test</string>
+          <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+          <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+          <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+          <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+          <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+          <key>LSRequiresIPhoneOS</key><true/>
+          <key>NSCameraUsageDescription</key><string>AR空間の位置追跡と3Dモデルの表示にカメラを使用します。映像を外部へ送信しません。</string>
+          <key>UIRequiredDeviceCapabilities</key><array><string>arkit</string><string>arm64</string></array>
+          <key>UILaunchScreen</key><dict/>
+          <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+          <key>UIApplicationSceneManifest</key><dict>
+          <key>UIApplicationSupportsMultipleScenes</key><false/>
+          <key>UISceneConfigurations</key><dict>
+          <key>UIWindowSceneSessionRoleApplication</key><array><dict>
+          <key>UISceneConfigurationName</key><string>Default Configuration</string>
+          <key>UISceneClassName</key><string>UIWindowScene</string>
+          <key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+          </dict></array></dict></dict>
+          </dict></plist>
+          MW_PLIST_EOF
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodebuild -version
+          xcodegen generate --spec project.yml
+      - name: Build unsigned iPhone app
+        shell: bash
+        working-directory: arkit-test
+        run: |
+          set -euo pipefail
+          xcodebuild -project MemeWalkerARKit.xcodeproj -scheme MemeWalkerARKit \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build
+          APP=build/Build/Products/Release-iphoneos/MemeWalkerARKit.app
+          test -f "$APP/MemeWalkerARKit"
+          /usr/bin/file "$APP/MemeWalkerARKit"
+          /usr/bin/plutil -lint "$APP/Info.plist"
+          mkdir -p package/Payload
+          cp -R "$APP" package/Payload/
+          (cd package && /usr/bin/zip -qr ../MemeWalker-ARKit-Test.ipa Payload)
+          unzip -t MemeWalker-ARKit-Test.ipa
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MemeWalker-ARKit-Test
+          path: arkit-test/MemeWalker-ARKit-Test.ipa
+          if-no-files-found: error
+          retention-days: 7
