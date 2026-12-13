@@ -2,6 +2,7 @@ import { readPmd } from './pmd.js'
 import { installSkinning } from './skinning.js'
 import * as T from 'three'
 import { MMDLoader } from 'three/addons/loaders/MMDLoader.js'
+import { TGALoader } from 'three/addons/loaders/TGALoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm'
 import { VRMAnimationLoaderPlugin } from '@pixiv/three-vrm-animation'
@@ -91,10 +92,120 @@ export function release(scene) {
 
 const blank = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='
 
+
+/* Mobile MMD texture budgeting: inspect only the material-referenced images,
+ * keep ordinary models unchanged, and resize heavy models before Three decodes
+ * all their textures concurrently. The GLB budget remains independent. */
+function mmdTextureNames(model) {
+  const names = new Set()
+  const add = name => { if (typeof name === 'string' && name.length) names.add(name) }
+  for (const m of model.materials) {
+    if (model.metadata.format === 'pmd') {
+      for (const name of (m.fileName || '').split('*').slice(0, 2)) add(name)
+      const toon = model.toonTextures[m.toonIndex]?.fileName
+      if (toon && !/^toon(10|0[0-9])\.bmp$/.test(toon)) add(toon)
+    } else {
+      add(model.textures[m.textureIndex])
+      if (m.envFlag === 1 || m.envFlag === 2) add(model.textures[m.envTextureIndex])
+      if (m.toonFlag === 0) add(model.textures[m.toonIndex])
+    }
+  }
+  return names
+}
+
+function fitTexture(w, h, limit, scale = 1) {
+  const ratio = Math.min(1, scale, limit / Math.max(w, h))
+  return [Math.max(1, Math.floor(w * ratio)), Math.max(1, Math.floor(h * ratio))]
+}
+
+function mmdTexturePlan(records) {
+  const total = records.reduce((n, r) => n + r.w * r.h, 0)
+  if (total <= 24 * MB && records.every(r => Math.max(r.w, r.h) <= 4096))
+    return records.map(r => [r.w, r.h])
+  const budget = 12 * MB
+  // Use common quality tiers first, then a proportional fallback for an
+  // archive containing a very large number of distinct images.
+  let sizes
+  for (const edge of [2048, 1024, 512, 256]) {
+    sizes = records.map(r => fitTexture(r.w, r.h, edge))
+    if (sizes.reduce((n, [w, h]) => n + w * h, 0) <= budget) return sizes
+  }
+  let lo = 0, hi = 1
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2
+    const attempt = records.map(r => fitTexture(r.w, r.h, 256, mid))
+    if (attempt.reduce((n, [w, h]) => n + w * h, 0) <= budget) lo = mid
+    else hi = mid
+  }
+  return records.map(r => fitTexture(r.w, r.h, 256, lo))
+}
+
+function resizeTga(bytes, w, h) {
+  // MMDLoader chooses TGALoader by the original extension. Preserve the TGA
+  // container, including alpha and its top-left orientation.
+  const source = new TGALoader().parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+  const out = new Uint8Array(18 + w * h * 4)
+  const view = new DataView(out.buffer)
+  out[2] = 2
+  view.setUint16(12, w, true)
+  view.setUint16(14, h, true)
+  out[16] = 32
+  out[17] = 0x28
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(source.height - 1, Math.floor((y + 0.5) * source.height / h))
+    for (let x = 0; x < w; x++) {
+      const sx = Math.min(source.width - 1, Math.floor((x + 0.5) * source.width / w))
+      const p = (sy * source.width + sx) * 4, q = 18 + (y * w + x) * 4
+      out[q] = source.data[p + 2]
+      out[q + 1] = source.data[p + 1]
+      out[q + 2] = source.data[p]
+      out[q + 3] = source.data[p + 3]
+    }
+  }
+  return new Blob([out], { type: 'image/tga' })
+}
+
+async function resizeMmdImage(bytes, format, w, h) {
+  if (format === 'tga') return resizeTga(bytes, w, h)
+  const original = new Blob([bytes], { type: 'image/' + format })
+  const url = URL.createObjectURL(original)
+  const image = new Image()
+  const canvas = document.createElement('canvas')
+  let timer
+  try {
+    await new Promise((resolve, reject) => {
+      image.onload = resolve
+      image.onerror = () => reject(Error('縮小用の画像をデコードできません'))
+      timer = setTimeout(() => reject(Error('画像の縮小準備がタイムアウトしました')), 15000)
+      image.src = url
+    })
+    clearTimeout(timer)
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw Error('画像縮小用の描画領域を確保できません')
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(image, 0, 0, w, h)
+    // PNG retains alpha for hair, clothing and cutout textures.
+    return await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(Error('画像の縮小がタイムアウトしました')), 15000)
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(Error('画像の縮小に失敗しました')), 'image/png')
+    })
+  } finally {
+    clearTimeout(timer)
+    image.onload = image.onerror = null
+    image.removeAttribute('src')
+    URL.revokeObjectURL(url)
+    canvas.width = canvas.height = 0
+  }
+}
+
 function textures(files, entry) {
   const manager = new T.LoadingManager()
-  const cache = new Map(), missing = new Set(), check = imageBudget()
-  const paths = new Map()
+  const cache = new Map(), missing = new Set()
+  const paths = new Map(), plans = new Map()
+  let pixels = 0, resized = 0
   manager.setURLModifier(path => {
     if (path.startsWith('data:image/png;base64,')) return path // bundled toon strips
     const name = path.slice(2) // prefix ./
@@ -102,7 +213,10 @@ function textures(files, entry) {
     if (!image) { missing.add(name); return blank }
     if (!cache.has(image)) {
       const bytes = image.read()
-      const format = check(bytes, extension(image.name))
+      const [format, w, h] = imageInfo(bytes, extension(image.name))
+      if (!w || !h || w > 8192 || h > 8192 || pixels + w * h > 48 * MB)
+        throw Error('未準備のテクスチャが画像容量の安全上限を超えています: ' + name)
+      pixels += w * h
       const url = URL.createObjectURL(new Blob([bytes], { type: 'image/' + format }))
       cache.set(image, url)
       paths.set(url, name)
@@ -116,6 +230,38 @@ function textures(files, entry) {
   manager.itemStart('model')
   return {
     manager, missing,
+    get resized() { return resized },
+    async prepare(model) {
+      const records = []
+      for (const name of mmdTextureNames(model)) {
+        const file = textureFor(files, entry, name)
+        if (!file || plans.has(file)) continue
+        const [format, w, h] = imageInfo(file.read(), extension(file.name))
+        // Keep a hard per-image decode ceiling; never disable safety checks.
+        if (!w || !h || w > 8192 || h > 8192 || w * h > 32 * MB)
+          throw Error('個別テクスチャの解像度が安全上限を超えています: ' + name)
+        const record = { file, name, format, w, h }
+        records.push(record)
+        plans.set(file, record)
+      }
+      const sizes = mmdTexturePlan(records)
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i], [w, h] = sizes[i]
+        const bytes = r.file.read()
+        let blob
+        if (w !== r.w || h !== r.h) {
+          try { blob = await resizeMmdImage(bytes, r.format, w, h) }
+          catch (e) { throw Error('テクスチャ縮小エラー: ' + r.name + ' / ' + e.message) }
+          resized++
+        } else {
+          blob = new Blob([bytes], { type: 'image/' + r.format })
+        }
+        const url = URL.createObjectURL(blob)
+        cache.set(r.file, url)
+        paths.set(url, r.name)
+        pixels += w * h
+      }
+    },
     async wait() {
       let timer
       manager.itemEnd('model')
@@ -173,6 +319,7 @@ export async function mmd(files, entry) {
       model = readPmd(bytes, parser)
     }
     validateRig(model)
+    await resources.prepare(model)
     // Dense vertexCount × morphCount buffers exceed mobile GPU budgets.
     // Instead evaluate sparse morph deltas on the active vertices only.
     const morphs = model.morphs
@@ -200,6 +347,7 @@ export async function mmd(files, entry) {
       const skinning = installSkinning(mesh, model.vertices)
       if (skinning) note.push(skinning)
     }
+    if (resources.resized) note.push('画像自動縮小 ' + resources.resized + '件')
     if (resources.missing.size) note.push('画像不足 ' + resources.missing.size + '件 ' + [...resources.missing].slice(0,3).join('・'))
     if (model.metadata.softBodyCount) note.push('軟体未対応')
     return { scene: mesh, mesh, process, info: note.join(' ') }
