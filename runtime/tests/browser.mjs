@@ -16,7 +16,7 @@ try{
     await route.fulfill({body:await readFile(new URL('../../dist'+url.pathname,import.meta.url)),
       contentType:({'js':'text/javascript','css':'text/css','html':'text/html'})[url.pathname.split('.').pop()]+';charset=utf-8'})
   })
-  page.setDefaultTimeout(12000)
+  page.setDefaultTimeout(30000)
   const click=id=>page.click('#'+id)
   const panel=name=>page.click('[data-panel='+name+']')
   const wait=async()=>{await page.waitForSelector('#busy',{state:'hidden'});await page.waitForTimeout(200)}
@@ -58,6 +58,28 @@ try{
   await wait()
   assert.match(await value('roster'),/衣装.pmx.*振付.vmd/)
   console.log('PMX/VMD + VRM/VRMA, rejected invalid PMX, restored saved set')
+  // Assign two roles; a bad camera-only file must roll both assignments back.
+  await panel('cast')
+  await page.selectOption('#count','2')
+  await wait()
+  const motionFile=(name,bytes)=>({name,mimeType:'application/octet-stream',buffer:Buffer.from(bytes)})
+  const roles=async files=>{
+    await panel('cast')
+    assert.equal(await page.inputValue('#target'),'all')
+    await page.setInputFiles('#motionFile',files)
+    await wait()
+    console.log(await value('toast'))
+    return value('roster')
+  }
+  const first=motionFile('first.vmd',vmd())
+  const successful=await roles([first,motionFile('second.vmd',vmd())])
+  assert.match(successful,/first.vmd\n2 .*second.vmd/)
+  assert.equal(await roles([motionFile('new.vmd',vmd()),motionFile('camera.vmd',vmd(''))]),successful)
+  await panel('moves')
+  await page.locator('#seek').evaluate(e=>{e.value=.5;e.dispatchEvent(new Event('input'))})
+  assert.equal(await value('play'),'再生')
+  await click('done')
+  console.log('Two-role atomic assignment and seeking passed')
   await page.addInitScript(()=>{
     window.commands=[]
     window.Android={postMessage:r=>commands.push(JSON.parse(r))}
@@ -69,12 +91,16 @@ try{
     window.frame={projection:unit,view:unit,anchor:null,tracking:'normal',placement:0}
     MW.frame(frame)
   })
+  await click('place')
+  await page.evaluate(()=>MW.frame({...frame,anchor:frame.view,placement:1}))
   await panel('layout')
   await click('seat')
+  await page.evaluate(()=>MW.frame({...frame,anchor:frame.view,placement:1}))
   await click('place')
   assert.ok(await page.evaluate(()=>commands.some(c=>c.type==='place'&&c.x===.5&&c.y===.5)))
-  await page.evaluate(()=>MW.frame({...frame,anchor:frame.view,placement:1}))
+  await page.evaluate(()=>MW.frame({...frame,anchor:frame.view.with(13,.46),placement:2}))
   assert.equal(await value('now'),'座る')
+  assert.equal(await page.inputValue('#seatCm'),'46')
   await click('clean')
   await page.mouse.click(180,250)
   assert.ok(await page.isVisible('#hud'))

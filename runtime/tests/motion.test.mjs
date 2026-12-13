@@ -167,3 +167,16 @@ test('Missing rig or incomplete landmarks do not corrupt the anchor',()=>{
     near(root.position,new Vector3());
   }
 });
+
+test('Low and high seats retain pelvis contact, short legs dangle without stretch',()=>{
+  const actor=createDemo(),driver=createDriver(actor)
+  for(const seat of [.16,.26,.34,1.8]){
+    driver.pose({action:'sit',seat,dt:1})
+    close(position(actor,'hips').y,seat+.096*.422)
+    const ankle=position(actor,'leftFoot')
+    if(seat<1)close(ankle.y,.054)
+    else assert.ok(ankle.y>1)
+    close(ankle.distanceTo(position(actor,'leftLowerLeg')),.206,.015)
+  }
+  actor.dispose()
+})

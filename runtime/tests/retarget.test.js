@@ -13,11 +13,11 @@ const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-5, x+' vs '+y)
 
 // Shift-JIS bytes for センター. Binary key timings and Bézier channels
 // come from the same two-key VMD as native playback tests.
-function centreVMD(){
+function vmdWithBone(encodedName){
   const motion=vmd()
   for(let offset=54;offset<54+222;offset+=111){
     motion.fill(0,offset,offset+15)
-    motion.set([0x83,0x5a,0x83,0x93,0x83,0x5e,0x81,0x5b],offset)
+    motion.set(encodedName,offset)
   }
   return motion
 }
@@ -25,7 +25,7 @@ for (const legacy of [false,true]) {
   test('VMD → VRM '+(legacy?'0.x':'1.0')+' / centre mode, failed swap, native VRMA priority',async()=>{
     const actor=await loadModel(file(vrm(legacy),'test.vrm'))
     try {
-      const motion=centreVMD()
+      const motion=vmdWithBone([0x83,0x5a,0x83,0x93,0x83,0x5e,0x81,0x5b])
       await actor.setMotion(file(motion,'dance.vmd'))
       assert.match(actor.report,/VMD → VRM/)
       assert.equal(actor.duration,1)
@@ -71,4 +71,22 @@ test('VRMA → MMD maps hip offsets and joint rotation to a Japanese bone rig',a
     animation.restHipsPosition.y=0
     assert.throws(()=>vrmaToMMD(animation,actor),/腰/)
   } finally {release(source.scene);actor.dispose()}
+})
+
+
+test('VMD → VRM solves full-width Japanese foot IK keys in the destination rest frame',async()=>{
+  const actor=await loadModel(file(vrm(),'test.vrm'))
+  try {
+    const motion=vmdWithBone([141,182,145,171,130,104,130,106]) // 左足ＩＫ
+    await actor.setMotion(file(motion,'foot.vmd'))
+    assert.match(actor.report,/足IK/)
+    const foot=actor.vrm.humanoid.getNormalizedBoneNode('leftFoot')
+    const before=foot.getWorldPosition(new Vector3())
+    actor.update(.016,.5,true,false,true)
+    const delta=foot.getWorldPosition(new Vector3()).sub(before)
+    near(delta.x,.0125)
+    near(delta.y,.0025)
+    near(delta.z,0)
+    near(actor.body.position.length(),0)
+  } finally {actor.dispose()}
 })

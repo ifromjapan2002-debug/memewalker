@@ -27,6 +27,27 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 1
+  browser:
+    needs: runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v7
+        with:
+          name: offline-runtime
+          path: dist
+      - name: Exercise packaged UI, media and physics with synthetic fixtures
+        working-directory: runtime
+        run: |
+          npm ci
+          export CHROME_PATH="$(command -v google-chrome)"
+          export CHROMIUM_PATH="$CHROME_PATH"
+          npm run smoke
+          node tests/assets-browser.mjs
   ios:
     needs: runtime
     runs-on: macos-15
@@ -79,7 +100,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.13'
       - run: gradle -p android :app:assembleDebug :app:lintDebug

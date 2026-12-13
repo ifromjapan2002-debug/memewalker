@@ -28,7 +28,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     private ARCamera ar;
     private LocalCapture capture;
     private boolean resumed, consent, installAsked, installed, permissionAsked, paused;
-    private boolean goggles, ready;
+    private boolean goggles, ready, previewRequested, asking;
     private volatile boolean destroyed;
     private String pendingMessage;
     private byte[] exportData;
@@ -58,6 +58,8 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     }
 
     private void disclosure() {
+        if (asking) return;
+        asking = true;
         TextView explanation = new TextView(this);
         int gap = (int) (20 * getResources().getDisplayMetrics().density);
         explanation.setPadding(gap, gap, gap, 0);
@@ -68,11 +70,22 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         new AlertDialog.Builder(this).setTitle("Meme Walker ・ AR の利用")
                 .setView(scroller).setCancelable(false)
                 .setPositiveButton("ARを使う", (d, i) -> {
+                    asking = false;
                     consent = true;
                     syncAR();
                 })
-                .setNegativeButton("試写のみ", (d, i) -> notifyUser("「試写」で確認。ARの利用は追跡リセットから。"))
+                .setNegativeButton("試写のみ", (d, i) -> previewOnly())
                 .show();
+    }
+
+    private void previewOnly() {
+        asking = false;
+        if (!ready) {
+            previewRequested = true;
+            return;
+        }
+        previewRequested = false;
+        web.evaluateJavascript("window.MW.event({preview:true,message:'ARを使うには設定の追跡リセットを押してください。'})", null);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -153,6 +166,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         switch (message.optString("type")) {
             case "ready" -> {
                 ready = true;
+                if (previewRequested) previewOnly();
                 syncAR();
                 if (pendingMessage != null) event(pendingMessage, null, null);
                 pendingMessage = null;
@@ -164,7 +178,13 @@ public final class MainActivity extends Activity implements ARCamera.Output {
                     ar.place(x, y, message.optBoolean("estimated"));
             }
             case "pause" -> { paused = true; syncAR(); }
-            case "resume" -> { paused = false; syncAR(); }
+            case "resume" -> {
+                if (paused && !consent && ready) {
+                    disclosure();
+                }
+                paused = false;
+                syncAR();
+            }
             case "reset" -> {
                 if (!consent) { disclosure(); return; }
                 permissionAsked = false;

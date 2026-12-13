@@ -40,7 +40,7 @@
 <small>PMX・PMD はテクスチャごと ZIP 推奨。VRM・GLB は単体。利用権のある素材を選んでください。</small>
 <button id="motion">VMD / VRMA を選ぶ</button>
 <small>全員に1本、または人数分を選択順に割り当てます。個別の指定もできます。</small>
-<button id="demo">標準キャラに戻す</button>
+<div class="row"><button id="detach">動作を外す</button><button id="demo">標準キャラに戻す</button></div>
 <h3>端末内のセット</h3>
 <div class="row"><button id="save">保存</button><button id="load">復元</button><button id="forget">削除</button></div>
 <small>モデルと外部モーションを1セット保存します。AIの生成結果は「動作」で別途管理します。</small>
@@ -51,6 +51,7 @@
 <label><input id="translate" type="checkbox" checked> AI の移動を反映</label>
 <h3 id="now">再生</h3>
 <div class="row"><button id="rewind">先頭へ</button><button id="play">一時停止</button><label><input type="checkbox" id="loop" checked>ループ</label></div>
+<label id="seekRow" hidden>再生位置 <output id="clock"></output><input type="range" id="seek" min="0" max="1" value="0" step="0.01"></label>
 <label>速度 <output id="speedLabel"></output><input id="speed" type="range" min="0.25" max="2" step="0.05" value="1"></label>
 </section>
 <section id="layout">
@@ -60,8 +61,9 @@
 <label>隊形 <select id="formation"><option value="line">横一列・中央補正</option><option value="rows">二列・中央補正</option><option value="original">素材本来の位置</option></select></label>
 <label>間隔 <output id="gapLabel"></output><input type="range" id="gap" min="0.35" max="2" step="0.05" value="0.85"></label>
 <h3>椅子・ソファ</h3>
-<small>座面が映るように端末を動かし「座面を指定」後に座面をタップ。床に置いた状態からは「動作 → 座る」で、座る高さを微調整できます。</small>
-<div class="row"><button id="seat">座面を指定</button><button id="stand">立つ</button></div>
+<small>床に配置した後「座面を指定」を押して座面をタップすると、高さを測ります。認識しにくい場合は椅子の下の床に配置し、高さを指定して「座る」を押します。</small>
+<div class="row"><button id="seat">座面を指定</button><button id="sitHere">座る</button><button id="stand">立つ</button></div>
+<label>床から座面まで <output id="seatLabel"></output><input type="range" id="seatCm" min="0" max="120" value="0"></label>
 <label>上下調整 <output id="liftLabel"></output><input type="range" id="lift" min="-100" max="150" value="0"></label>
 <button id="home">移動・向き・上下を戻す</button>
 </section>

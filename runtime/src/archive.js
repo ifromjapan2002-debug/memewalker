@@ -99,6 +99,7 @@ export async function members(file) {
 // Resolve relative paths under all plausible ZIP encodings. Fall back to a
 // basename only when unambiguous, for exports flattened by mobile file pickers.
 export function textureFor(files, model, path) {
+  if (/^[\\/]/.test(path)) throw Error('素材の絶対パスは使えません')
   const keys = model.names.map(n => canonical(n.slice(0, n.lastIndexOf('/') + 1) + path, true))
   const index = project => files.filter(f => f.names.some(n => keys.some(k => project(n) === project(k))))
   for (const project of [s => s, s => s.toLowerCase(), s => s.split('/').pop().toLowerCase()]) {

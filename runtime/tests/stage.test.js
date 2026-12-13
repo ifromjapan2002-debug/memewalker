@@ -37,3 +37,18 @@ test('bad member rolls back entire batch',async()=>{
   }))
   assert.deepEqual(disposed,[1,2])
 })
+
+import {modelBytes,guardCast} from '../src/memory.js'
+import {Mesh,BoxGeometry,MeshBasicMaterial,Group,Texture} from 'three'
+test('budget counts shared geometry and textures once and rejects an oversized cast',()=>{
+  const root=new Group()
+  const map=new Texture({width:1024,height:1024})
+  const mesh=new Mesh(new BoxGeometry(),new MeshBasicMaterial({map}))
+  root.add(mesh)
+  const bytes=modelBytes(root)
+  assert.ok(bytes>4*1024**2 && bytes<6*1024**2)
+  root.add(mesh.clone())
+  assert.equal(modelBytes(root),bytes)
+  assert.throws(()=>guardCast(512*1024**2))
+  guardCast(bytes*8)
+})

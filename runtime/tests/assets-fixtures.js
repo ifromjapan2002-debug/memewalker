@@ -9,7 +9,7 @@ function writer() {
   return { bytes, ints, floats, zeros, fixed, result: () => Uint8Array.from(data) }
 }
 
-export function pmx({ utf8=true, image='', skin=true, physical=true }={}) {
+export function pmx({ utf8=true, image='', skin=true, physical=true, twist=0 }={}) {
   const { bytes, ints, floats, zeros, fixed, result } = writer()
   const text = (s='') => {
     const a = utf8 ? new TextEncoder().encode(s) : new Uint8Array(Uint16Array.from(s, c=>c.charCodeAt(0)).buffer)
@@ -22,7 +22,11 @@ export function pmx({ utf8=true, image='', skin=true, physical=true }={}) {
   ints(3)
   for (const [i,x,y] of [[0,-0.5,0],[1,0,1],[2,0.5,0]]) {
     floats(x,y,0, 0,0,-1, x+0.5,1-y)
-    if (skin && i === 0) { bytes(3,0,1); floats(0.8); zeros(36) }
+    if (twist === 1 || twist === 3) {
+      bytes(twist,0,1); floats(.5)
+      if (twist === 3) zeros(36)
+    } else if (twist === 4) { bytes(4,0,1,255,255); floats(.5,.5,0,0) }
+    else if (skin && i === 0) { bytes(3,0,1); floats(0.8); zeros(36) }
     else if (skin && i === 1) { bytes(4,0,1,255,255); floats(0.8,0.2,0,0) }
     else bytes(0,0)
     floats(1)
@@ -34,7 +38,7 @@ export function pmx({ utf8=true, image='', skin=true, physical=true }={}) {
   bytes(1); zeros(20); bytes(image?0:255,255,0,1,0); text(); ints(3)
   ints(2)
   for (const i of [0,1]) {
-    names(i?'揺れ':'root'); floats(0,i*0.5,0); bytes(i?0:255); ints(0); bytes(0,0); zeros(12)
+    names(i?'揺れ':'root'); floats(0,twist?0:i*0.5,0); bytes(i?0:255); ints(0); bytes(0,0); zeros(12)
   }
   ints(1); names('eye'); bytes(1,1); ints(1); bytes(1); floats(0,0.1,0)
   ints(0) // display frames
@@ -118,4 +122,31 @@ export function vrma() {
     extensionsUsed:['VRMC_vrm_animation'],
     extensions:{VRMC_vrm_animation:{specVersion:'1.0',humanoid:{humanBones:{hips:{node:0}}}}}
   },new Float32Array([0,1,0,1,0,1,1.2,0]))
+}
+
+export function pmd(physical=true) {
+  const { bytes, ints, floats, zeros, fixed, result } = writer()
+  fixed('Pmd',3);floats(1);zeros(276)
+  ints(3)
+  for(const [x,y] of [[-.5,0],[0,1],[.5,0]]){
+    floats(x,y,0, 0,0,-1, x+.5,1-y);bytes(0,0,1,0,50,0)
+  }
+  ints(3);bytes(0,0,1,0,2,0)
+  ints(1);floats(1,.5,.25,1,1,0,0,0,.4,.4,.4);bytes(255,0);ints(3);zeros(20)
+  bytes(2,0)
+  for(const i of [0,1]){
+    fixed(i?'top':'root',20)
+    bytes(i?0:255,i?0:255);zeros(5);floats(0,i*.5,0)
+  }
+  zeros(10)
+  if(physical){
+    zeros(1001)
+    ints(2)
+    for(const i of [0,1]){
+      zeros(20);bytes(i,0,0,255,255,0)
+      floats(.05,.05,.05,0,0,0,0,0,0,i,.6,.5,0,.5);bytes(i)
+    }
+    ints(1);zeros(20);ints(0,1);zeros(96)
+  }
+  return result()
 }

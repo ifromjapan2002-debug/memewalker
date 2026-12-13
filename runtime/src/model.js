@@ -1,3 +1,5 @@
+import { readPmd } from './pmd.js'
+import { installSkinning } from './skinning.js'
 import * as T from 'three'
 import { MMDLoader } from 'three/addons/loaders/MMDLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -87,7 +89,7 @@ export function release(scene) {
   }
 }
 
-const blank = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII='
+const blank = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='
 
 function textures(files, entry) {
   const manager = new T.LoadingManager()
@@ -127,6 +129,34 @@ function textures(files, entry) {
   }
 }
 
+// Inspect each shared texture once with bounded scratch space. r169's default
+// transparently clones a full image for every material that references it.
+function applyAlpha(materials) {
+  const seen=new Map()
+  const canvas=document.createElement('canvas')
+  const ctx=canvas.getContext('2d',{willReadFrequently:true})
+  for(const mat of materials) {
+    const image=mat.map?.image
+    if(mat.transparent||!image?.width)continue
+    if(!seen.has(image)){
+      let pixels=image.data
+      if(!pixels){
+        canvas.width=Math.min(256,image.width)
+        canvas.height=Math.min(256,image.height)
+        ctx.imageSmoothingEnabled=false
+        ctx.drawImage(image,0,0,canvas.width,canvas.height)
+        pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data
+      }
+      let blend=false
+      for(let i=3;i<pixels.length;i+=4){
+        if(pixels[i]>5&&pixels[i]<253){blend=true;break}
+      }
+      seen.set(image,blend)
+    }
+    if(seen.get(image))mat.transparent=true
+  }
+}
+
 export async function mmd(files, entry) {
   const bytes = entry.read(), ext = extension(entry.name)
   if (bytes.length > 40 * MB) throw Error('PMX / PMD 本体は 40 MB までです')
@@ -140,10 +170,7 @@ export async function mmd(files, entry) {
       model = readPmx(bytes)
       parser.leftToRightModel(model)
     } else {
-      const v = new DataView(bytes.buffer)
-      const n = v.getUint32(283, true)
-      if (n > 65536 || v.getUint32(287+n*38,true) > 1800000) throw Error('PMD の頂点数が多すぎます')
-      model = parser.parsePmd(bytes.buffer, true)
+      model = readPmd(bytes, parser)
     }
     validateRig(model)
     // Dense vertexCount × morphCount buffers exceed mobile GPU budgets.
@@ -153,6 +180,7 @@ export async function mmd(files, entry) {
     model.metadata.morphCount = 0
     loader.meshBuilder.materialBuilder._checkImageTransparency = () => {}
     mesh = loader.meshBuilder.build(model, './')
+    delete mesh.geometry.morphAttributes.position
     mesh.normalizeSkinWeights()
     mesh.morphTargetDictionary = Object.create(null)
     morphs.forEach((m, i) => { mesh.morphTargetDictionary[m.name] = i })
@@ -164,9 +192,14 @@ export async function mmd(files, entry) {
     }
     const process = morphDriver(mesh, morphs, ext)
     await resources.wait()
+    applyAlpha(mesh.material)
     const d = mesh.geometry.userData.MMD
     const note = [ext.toUpperCase(), d.bones.length+'骨', d.iks.length+'IK', d.grants.length+'付与',
       d.rigidBodies.length+'剛体', d.constraints.length+'関節']
+    if (ext === 'pmx') {
+      const skinning = installSkinning(mesh, model.vertices)
+      if (skinning) note.push(skinning)
+    }
     if (resources.missing.size) note.push('画像不足 ' + resources.missing.size + '件 ' + [...resources.missing].slice(0,3).join('・'))
     if (model.metadata.softBodyCount) note.push('軟体未対応')
     return { scene: mesh, mesh, process, info: note.join(' ') }

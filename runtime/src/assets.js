@@ -152,12 +152,20 @@ function actorFor(model) {
       return [info, action?.label, dynamics?.report, vrm && ('Spring Bone ' + (springs?.joints.size || 0) + ' ' + (springOn ? 'ON' : 'OFF'))]
         .filter(Boolean).join(' / ')
     },
-    async setMotion(file) {
+    // Prepare every role before committing any changes to the cast. Do not
+    // recreate textures, meshes and physics worlds when only a clip changes.
+    async prepareMotion(file) {
       const candidate = await motion(file, model, rest, this)
       const sample = candidate.sample || sampler(candidate.clip, scene)
       if (detached) throw Error('モデルは削除されました')
-      clearMotion()
-      action = { ...candidate, sample }
+      return () => {
+        clearMotion()
+        action = { ...candidate, sample }
+      }
+    },
+    async setMotion(file) {
+      const commit = await this.prepareMotion(file)
+      commit()
     },
     update(dt, time, center, physics, playingMotion) {
       const dance = !!(playingMotion && action)

@@ -1,3 +1,4 @@
+import {modelBytes,guardCast} from './memory.js'
 import * as T from 'three'
 import {loadModel} from './assets.js'
 import {createDemo,createDriver} from './motion.js'
@@ -60,7 +61,7 @@ group.add(ring)
 const actions={idle:'待機',wave:'手を振る',bow:'お辞儀',clap:'拍手',cheer:'バンザイ',squat:'しゃがむ',sit:'座る',sleep:'寝る',dance:'ダンス',external:'読込モーション',ai:'生成した動作'}
 let cast=[],action='idle',time=0,playing=true,travel=0,run=false,clip=null
 let frame=null,preview=!native,split=false,busy=false,recording=false
-let height=.25,heading=0,baseYaw=0,seatOffset=0,requestSeat=false,pending=null
+let height=.25,heading=0,baseYaw=0,seatAnchor=false,requestSeat=false,pending=null
 let previous=0,perfStart=0,frames=0,fps=0,elapsed=0,lastFrameAt=0
 const stick={x:0,y:0}
 const specs=()=>cast.map(a=>a.spec)
@@ -75,6 +76,8 @@ function change(name){
   if(name==='external'||action==='external')for(const a of cast)a.driver.reset()
   time=0
   action=name
+  $('seekRow').hidden=!duration()
+  $('seek').max=duration()||1
   setPlay(true)
   for (const b of $('actions').children)b.classList.toggle('active',b.dataset.action===name)
   $('now').textContent=actions[name]||({walk:'歩く',run:'走る',jump:'ジャンプ'})[name]
@@ -85,6 +88,11 @@ for(const [id,title] of Object.entries(actions)){
   b.textContent=title
   b.onclick=()=>{sheet.close();change(id)}
   $('actions').append(b)
+}
+$('seek').oninput=()=>{time=+$('seek').value;setPlay(false);showTime()}
+function showTime(){
+  $('seek').value=time
+  $('clock').value=time.toFixed(1)+' / '+(duration()||0).toFixed(1)+' 秒'
 }
 on('rewind',()=>change(action))
 on('play',()=>{if(!playing&&duration()&&time>=duration())time=0; setPlay(!playing)})
@@ -113,7 +121,7 @@ function pauseAR(value){
 async function task(fn,studio=false){
   if(busy)return
   sheet.close()
-  if(recording)return notify('録画を先に停止してください')
+  if(recording){$('count').value=cast.length;return notify('録画を先に停止してください')}
   busy=true
   releaseStick()
   pauseAR(true)
@@ -122,13 +130,13 @@ async function task(fn,studio=false){
     await new Promise(r=>setTimeout(r,60))
     await fn()
   }catch(error){
-    console.error(error)
+    console.warn(error)
     notify(error?.message||'読み込めませんでした。前のデータを保持します。',6500)
   }finally{
     $('busy').hidden=true
     busy=false
     $('count').value=cast.length
-    previous=0
+    previous=lastFrameAt=0
     pauseAR(false)
   }
 }
@@ -142,6 +150,7 @@ async function buildActor(spec){
   const actor=spec.model?await loadModel(spec.model):createDemo()
   try{
     actor.spec=spec
+    actor.bytes=modelBytes(actor.root)
     actor.driver=createDriver(actor)
     if(spec.motion)await actor.setMotion(spec.motion)
     return actor
@@ -149,19 +158,34 @@ async function buildActor(spec){
 }
 async function replace(next){
   const additions=next.filter((s,i)=>s!==cast[i]?.spec)
-  const staged=additions.length?await prepare(additions,buildActor):[]
+  const costs=new Map(cast.map(a=>[a.spec.model,a.bytes]))
+  let total=0
+  for(const s of next)total+=costs.get(s.model)||0
+  guardCast(total)
+  const staged=additions.length?await prepare(additions,async spec=>{
+    const a=await buildActor(spec)
+    if(!costs.has(spec.model)){
+      costs.set(spec.model,a.bytes)
+      total+=a.bytes*next.filter(item=>item.model===spec.model).length
+      try{guardCast(total)}catch(error){a.dispose();throw error}
+    }
+    return a
+  }):[]
   const updated=next.map((s,i)=>s===cast[i]?.spec?cast[i]:staged.shift())
   for(const a of cast)if(!updated.includes(a)){group.remove(a.root);a.dispose()}
   cast=updated
   for(const a of cast)if(!a.root.parent)group.add(a.root)
+  refreshCast()
+}
+function refreshCast(){
   $('count').value=cast.length
   const target=$('target').value
   $('target').replaceChildren(new Option('全員','all'))
   cast.forEach((a,i)=>$('target').add(new Option((i+1)+'人目',i)))
-  if(+target<cast.length)$('target').value=target
+  $('target').value=/^[0-7]$/.test(target)&&+target<cast.length?target:'all'
   $('roster').textContent=cast.map((a,i)=>(i+1)+'  '+(a.spec.model?.name||'標準キャラ')+'   /   '+(a.spec.motion?.name||'—')).join('\n')
   change(cast.some(a=>a.spec.motion)?'external':'idle')
-  if(next.some(s=>s.model)) notify('準備完了。「設定」で素材の診断を確認できます。')
+  if(cast.some(a=>a.spec.model)) notify('準備完了。「設定」で素材の診断を確認できます。')
 }
 for(let i=1;i<=8;i++)$('count').add(new Option(i+'人',i))
 $('count').onchange=()=>task(async()=>{
@@ -179,7 +203,18 @@ function applyFiles(kind,files){
       const f=files[i]||files[0]
       return kind==='model'?{model:f}:{...s,motion:f}
     })
-    await replace(next)
+    if(kind==='motion'){
+      const commits=[]
+      for(const [i,spec] of next.entries()){
+        const actor=cast[i]
+        if(actor.spec===spec)continue
+        if(!actor.prepareMotion)throw Error((i+1)+'人目のモデルを先に読み込んでください')
+        const commit=await actor.prepareMotion(spec.motion)
+        commits.push(()=>{commit();actor.spec=spec})
+      }
+      for(const commit of commits)commit()
+      refreshCast()
+    }else await replace(next)
   })
 }
 for(const kind of ['model','motion']){
@@ -187,6 +222,17 @@ for(const kind of ['model','motion']){
   on(kind,()=>{input.value='';input.click()})
   input.onchange=()=>applyFiles(kind,Array.from(input.files))
 }
+on('detach',()=>{
+  const target=$('target').value
+  cast.forEach((a,i)=>{
+    if(a.spec.motion&&(target==='all'||+target===i)){
+      a.clearMotion()
+      a.spec={model:a.spec.model}
+    }
+  })
+  sheet.close()
+  refreshCast()
+})
 on('demo',()=>applyFiles('model',[null]))
 on('save',()=>task(async()=>{await saveSet(specs());notify('端末に保存しました')}))
 on('load',()=>task(async()=>replace(await loadSet())))
@@ -194,11 +240,11 @@ on('forget',()=>task(async()=>{await forgetSet();notify('保存セットを削�
 
 function labels(){
   height=+$('height').value/100
-  if(seatOffset&&cast.length)seatOffset=height*cast[0].driver.seatHeight
+  $('seatLabel').value=+$('seatCm').value?$('seatCm').value+' cm':'体格に合わせる'
   for(const [key,unit] of Object.entries({height:' cm',yaw:'°',lift:' cm',speed:' 倍',gap:' 身長分'}))
     $(key+'Label').value=$(key).value+unit
 }
-for(const id of ['height','yaw','speed','lift','gap']) $(id).oninput=labels
+for(const id of ['height','yaw','speed','lift','gap','seatCm']) $(id).oninput=labels
 document.querySelectorAll('[data-size]').forEach(b=>b.onclick=()=>{$('height').value=b.dataset.size;labels()})
 labels()
 function home(){
@@ -210,6 +256,7 @@ function home(){
   labels()
 }
 on('home',home)
+on('sitHere',()=>{sheet.close();requestSeat=false;change('sit')})
 on('stand',()=>{sheet.close();change('idle')})
 on('seat',()=>{
   sheet.close()
@@ -218,6 +265,7 @@ on('seat',()=>{
   notify('座面の中央をタップしてください')
 })
 function setPreview(value){
+  if(preview&&!value){lastFrameAt=0;frame=null}
   preview=value||!native
   canvas.classList.toggle('preview',preview)
   $('preview').textContent=preview?'ARに戻る':'試写'
@@ -227,8 +275,8 @@ function setPreview(value){
 }
 function place(x,y){
   if(preview){home();return}
-  if(frame?.tracking!=='normal')return notify('床や机を映し、追跡が正常になるまでお待ちください')
-  pending={seat:requestSeat,started:performance.now(),prior:frame.placement}
+  if(frame?.tracking!=='normal'||!lastFrameAt||performance.now()-lastFrameAt>1800)return notify('床や机を映し、追跡が正常になるまでお待ちください')
+  pending={seat:requestSeat,started:performance.now(),prior:frame.placement,floor:!seatAnchor?frame.anchor?.[13]:undefined}
   send({type:'place',x,y,estimated:$('estimated').checked})
 }
 on('place',()=>place(.5,.5))
@@ -236,14 +284,16 @@ on('preview',()=>{if(!recording)setPreview(!preview)})
 on('reset',()=>{
   sheet.close()
   frame=pending=null
-  baseYaw=seatOffset=0
+  baseYaw=0
+  seatAnchor=false
+  $('seatCm').value=0
   requestSeat=false
   home()
   setPreview(false)
   send({type:'reset'})
 })
 function onFrame(data){
-  if(!validFrame(data))return
+  if(!validFrame(data)||preview||busy)return
   lastFrameAt=performance.now()
   frame=data
   if(pending&&lastFrameAt-pending.started>1800)pending=null
@@ -251,7 +301,13 @@ function onFrame(data){
     const inv=new T.Matrix4().fromArray(frame.view).invert().elements
     baseYaw=Math.atan2(inv[12]-frame.anchor[12],inv[14]-frame.anchor[14])
     home()
-    seatOffset=pending.seat?height*cast[0].driver.seatHeight:0
+    seatAnchor=pending.seat
+    const measured=Math.round((frame.anchor[13]-pending.floor)*100)
+    if(seatAnchor&&measured>4&&measured<=120){
+      $('seatCm').value=measured
+      notify('床から座面まで約'+measured+' cm。「調整」で変更できます')
+    }
+    labels()
     if(pending.seat)change('sit')
     else if(requestSeat||action==='sit')change('idle')
     pending=null
@@ -260,6 +316,7 @@ function onFrame(data){
 }
 function onEvent(data){
   if(data.message&&!data.recording&&!data.goggles)notify(data.message)
+  if(data.preview!=null)setPreview(data.preview)
   if(data.goggles!=null){split=data.goggles;hud.hidden=split}
   if(data.recording!=null){
     recording=data.recording
@@ -287,7 +344,7 @@ on('enter',()=>{
 canvas.onclick=e=>{
   if(split){goggles(false);return}
   if(hud.hidden){hud.hidden=false;return}
-  if(!recording)place(e.clientX/innerWidth,e.clientY/innerHeight)
+  if(!recording&&!preview)place(e.clientX/innerWidth,e.clientY/innerHeight)
 }
 on('video',()=>{
   if(preview)return notify('AR表示に戻ってください')
@@ -321,7 +378,7 @@ function resize(){
 }
 function positionCamera(){
   camera.matrixAutoUpdate=preview
-  world.visible=preview||!!frame?.anchor
+  world.visible=preview||!!(frame?.anchor&&lastFrameAt&&performance.now()-lastFrameAt<1800)
   if(preview){
     camera.updateProjectionMatrix()
     const span=($('formation').value==='rows'?Math.ceil(cast.length/2):cast.length)
@@ -350,13 +407,16 @@ function update(dt){
     group.position.x+=walk.x
     group.position.z+=walk.z
   }else if(action==='walk'||action==='run'||(action==='jump'&&time>=.94))change('idle')
+  if(sheet.open&&duration()&&!$('moves').hidden)showTime()
   if(playing){
     const state=advance(time,dt,1,duration(),$('loop').checked)
     time=state.time
     if(!state.playing)setPlay(false)
   }
   group.rotation.y=heading+T.MathUtils.degToRad(+$('yaw').value)
-  group.position.y=+$('lift').value/100-seatOffset
+  const seat=+$('seatCm').value/100
+  const floorOffset=seatAnchor?(seat||height*cast[0].driver.seatHeight):0
+  group.position.y=+$('lift').value/100-floorOffset
   ring.scale.setScalar(height)
   const ai=action==='ai'?sampleStudio(clip,time,$('translate').checked):null
   const formation=$('formation').value
@@ -366,12 +426,12 @@ function update(dt){
     a.root.scale.setScalar(height)
     a.root.position.set(x*height,0,z*height)
     const external=action==='external'&&!!a.spec.motion
-    if(!external)a.driver.pose({action:action==='external'?'idle':action,time,dt,distance:travel,ai})
+    if(!external)a.driver.pose({action:action==='external'?'idle':action,time,dt,distance:travel,ai,seat:(seat||floorOffset)/height})
     a.update(dt,external?Math.min(time,a.duration):time,formation!=='original',physics,external)
   }
 }
 function draw(){
-  ring.visible=!hud.hidden&&!recording&&seatOffset===0
+  ring.visible=!hud.hidden&&!recording&&!seatAnchor
   renderer.clear()
   if(split){
     for(let i=0;i<2;i++){
@@ -384,18 +444,19 @@ function draw(){
   }
 }
 function diagnostics(now){
-  const tracking=!frame?'準備中':now-lastFrameAt>1800?'追跡中断':frame.tracking==='normal'?'正常':frame.tracking
+  const tracking=!frame||!lastFrameAt?'準備中':now-lastFrameAt>1800?'追跡中断':frame.tracking==='normal'?'正常':frame.tracking
   $('tracking').textContent=preview?'試写 · '+cast.length+'人':tracking+' · '+(frame?.anchor?'固定済み':'未配置')
   $('stats').textContent=[
     preview?'試写中':frame?.info,
     fps+' fps  動作 '+(elapsed/frames).toFixed(1)+' ms / フレーム',
-    '描画 '+renderer.info.memory.geometries+' 形状 / '+renderer.info.memory.textures+' 画像',
+    '頂点・画像の概算 '+Math.ceil(cast.reduce((n,a)=>n+a.bytes,0)/1048576)+' MiB\n描画 '+renderer.info.memory.geometries+' 形状 / '+renderer.info.memory.textures+' 画像',
     ...cast.map((a,i)=>(i+1)+'  '+(a.report||'標準キャラ')+'  脚 '+a.driver.legs+' / 腕 '+a.driver.arms)
   ].join('\n')
 }
 function tick(now){
   requestAnimationFrame(tick)
   if(busy||document.hidden||!cast.length)return
+  if(split&&innerWidth<innerHeight)goggles(false)
   if($('lite').checked&&now-previous<31)return
   const dt=previous&&playing?Math.min(.1,(now-previous)/1000)*+$('speed').value:0
   previous=now

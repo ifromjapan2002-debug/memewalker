@@ -154,7 +154,8 @@ export function validateRig(data) {
       materials.reduce((n, m) => m.faceCount + n, 0) !== faces.length ||
       faces.some(f => f.indices.some(i => !vertices[i]))) throw Error('モデルの頂点・材質・骨格が不正です')
   for (const v of vertices) {
-    if (!v.position.every(Number.isFinite) || !v.skinWeights.every(Number.isFinite)) throw Error('頂点が不正です')
+    if (![...v.position,...v.normal,...v.uv].every(Number.isFinite) ||
+        !v.skinWeights.every(w=>Number.isFinite(w)&&w>=0&&w<=1)) throw Error('頂点が不正です')
     for (let i = 0; i < v.skinIndices.length; i++) {
       if (!bones[v.skinIndices[i]]) {
         if (v.skinWeights[i] > 1e-6) throw Error('頂点のボーン参照が不正です')
@@ -163,12 +164,17 @@ export function validateRig(data) {
     }
   }
   for (const b of bones) {
+    if (!b.position.every(Number.isFinite)) throw Error('ボーンの座標が不正です')
     let node = b
     for (let n = 0; node.parentIndex !== -1; n++) {
       node = bones[node.parentIndex]
       if (!node || n > 256) throw Error('ボーンの階層が深すぎるか循環しています')
     }
-    if (b.grant && !bones[b.grant.parentIndex]) throw Error('ボーンの付与親が不正です')
+    node = b
+    for (let n=0;node.grant;n++){
+      node=bones[node.grant.parentIndex]
+      if(!node||n>256)throw Error('ボーンの付与親が不正です')
+    }
   }
   const chains = data.iks || bones.map(b => b.ik).filter(Boolean)
   for (const ik of chains) {

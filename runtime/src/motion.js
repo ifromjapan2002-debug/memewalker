@@ -140,7 +140,7 @@ function strideTarget(phase,stride,running) {
   };
 }
 
-function procedural(rig,action,t,distance) {
+function procedural(rig,action,t,distance,seat) {
   const pose = {shift:V(),turn:Q(),d:{}};
   const {hip,limbs,length:L,sitY,joints} = rig;
   const run = action==='run', walking = run || action==='walk';
@@ -165,7 +165,9 @@ function procedural(rig,action,t,distance) {
     tilt = -.043*sin(beat);
     head = -.73*lean;
   } else if (inSeat) {
-    shift.y = sitY-hip.y;
+    // Seat plane, expressed above the floor in standing-height units.
+    // Preserve pelvic contact even for a child-sized actor on a high sofa.
+    shift.y = (seat > 0 ? seat + .096*L : sitY)-hip.y;
     lean = .057;
   } else if (squat) {
     shift.y = -.42*L;
@@ -200,7 +202,13 @@ function procedural(rig,action,t,distance) {
     const ankle = leg.c.p.clone();
     ankle.z += f.z;
     ankle.y += f.y;
-    if (inSeat) ankle.z = leg.a.p.z+leg.A;
+    if (inSeat) {
+      // Tilt the thigh slightly for nonstandard seats. Once the chair is
+      // too high for the feet to reach, let the shins hang freely.
+      const drop = clamp(leg.a.p.y+shift.y-leg.B-ankle.y,-leg.A*.8,leg.A*.65);
+      ankle.z = leg.a.p.z+sqrt(leg.A**2-drop**2);
+      ankle.y = Math.max(ankle.y,leg.a.p.y+shift.y-drop-leg.B);
+    }
     if (action==='jump') {
       ankle.y += L*.49*flight;
       ankle.z -= L*.17*flight;
@@ -354,7 +362,7 @@ export function createDriver(actor) {
       actor.resetPose?.();
       last = previous = from = null;
     },
-    pose({action='idle',time=0,distance=0,dt=0,ai}={}) {
+    pose({action='idle',time=0,distance=0,dt=0,ai,seat}={}) {
       // MMD grants/physics modify bone state after our raw pose. Do not feed
       // their derived rotations back into the following frame.
       if (actor.mesh) actor.resetPose();
@@ -366,7 +374,7 @@ export function createDriver(actor) {
         elapsed = 0;
         last = action;
       }
-      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance);
+      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance,seat);
       elapsed += Math.max(0,dt);
       if (elapsed>=duration) from=null;
       previous = from ? transition(from,target,smooth(elapsed/duration)) : target;
