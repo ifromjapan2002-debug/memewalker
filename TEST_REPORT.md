@@ -2,6 +2,17 @@
 
 2026年12月13日。対象コミット `3d702ece0876db2505d07960b896304b28c3112b`。 [GitHub Actions 実行 49104320649](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49104320649) のログと、クラウド上の Linux で再現しました。実機向けパッケージの生成と、端末上での動作確認を分けて記録しています。
 
+## 成果物と照合
+
+GitHub Actions の runtime、browser、ios、android がすべて成功しました。Xcode 16.4 で録画中断時のメインスレッド処理に関する Swift 警告の解消を確認しました。App Intents を使用していないため、同メタデータ抽出はスキップされています。
+
+2026年12月20日 UTC までの GitHub 成果物です。ハッシュはダウンロードした ZIP 全体の SHA-256 を示します。別の実行では変わります。
+
+| 成果物 | ZIP の SHA-256 |
+| --- | --- |
+| [MemeWalker-iOS](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49104320649/artifacts/16671942879) | `4853b07e1641799d944547ca9da3af2b067c164fb5b5604f1a0e6222e0c6b20b` |
+| [MemeWalker-Android](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49104320649/artifacts/16672625094) | `c38b93d75a929ab614c8624ec0364b0212fb7171b6c50c5a6b808337f1973fe0` |
+
 ## ビルドと動作の区別
 
 | 項目 | 実装とクラウドで確認した内容 | 実機でのみ確定できること |
