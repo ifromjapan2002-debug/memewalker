@@ -4,6 +4,7 @@ import { createVRMAnimationClip } from '@pixiv/three-vrm-animation'
 import { members, extension } from './archive.js'
 import { glb, mmd, release } from './model.js'
 import { mmdDynamics } from './dynamics.js'
+import { vmdToVRM, vrmaToMMD } from './retarget.js'
 
 const parentNames = ['全ての親','すべての親','全親','master','root','全身親','全身','センター','center','hips','pelvis']
 const key = s => s.normalize('NFKC').toLowerCase().replaceAll(' ', '')
@@ -50,15 +51,21 @@ export function vmdClip(bytes, mesh, rest) {
   return { clip, index, label: 'VMD 一致 ' + animated.size + '骨' }
 }
 
-async function motion(file, model, rest) {
+async function motion(file, model, rest, actor) {
   const files = await members(file)
   const { mesh, vrm, scene } = model
-  const candidates = files.filter(f => mesh ? extension(f.name) === 'vmd' : ['vrma','glb'].includes(extension(f.name)))
-  if (!candidates.length) throw Error(mesh ? 'PMX / PMD 用の VMD を選択してください' : 'VRM 用の VRMA を選択してください')
-  if (mesh) {
+  // Prefer the matching format in a mixed archive. Fall back to retargeting
+  // only when the archive has no same-format motion for this actor.
+  const formats = mesh ? ['vmd','vrma'] : vrm ? ['vrma','glb','vmd'] : ['glb']
+  const format = formats.find(ext => files.some(f => extension(f.name) === ext))
+  if (!format) throw Error(mesh || vrm ? 'VMD または VRMA を選択してください' : 'GLB モーションを選択してください')
+  const candidates = files.filter(f => extension(f.name) === format)
+  if (format === 'vmd') {
     let last
     for (const entry of candidates) {
-      try { return vmdClip(entry.read(), mesh, rest) } catch (e) { last = e }
+      try {
+        return mesh ? vmdClip(entry.read(), mesh, rest) : vmdToVRM(entry.read(), actor, vmdClip)
+      } catch (e) { last = e }
     }
     throw last
   }
@@ -66,11 +73,12 @@ async function motion(file, model, rest) {
   try {
     const animation = source.userData.vrmAnimations?.[0]
     if (animation) {
+      if (mesh) return vrmaToMMD(animation, actor)
       if (!vrm) throw Error('VRMA の再生には VRM モデルが必要です')
       const clip = createVRMAnimationClip(animation, vrm)
       return { clip, label: 'VRMA ' + clip.tracks.length + 'トラック' }
     }
-    if (!vrm && source.animations.length) {
+    if (!vrm && !mesh && source.animations.length) {
       const tracks = source.animations[0].tracks.filter(track => {
         const { nodeName } = T.PropertyBinding.parseTrackName(track.name)
         return !!scene.getObjectByName(nodeName)
@@ -130,6 +138,8 @@ function actorFor(model) {
   }
   function clearMotion() {
     action = null
+    body.position.set(0,0,0)
+    body.quaternion.identity()
     lastMode = undefined
     resetPose()
     model.process?.()
@@ -143,8 +153,8 @@ function actorFor(model) {
         .filter(Boolean).join(' / ')
     },
     async setMotion(file) {
-      const candidate = await motion(file, model, rest)
-      const sample = sampler(candidate.clip, scene)
+      const candidate = await motion(file, model, rest, this)
+      const sample = candidate.sample || sampler(candidate.clip, scene)
       if (detached) throw Error('モデルは削除されました')
       clearMotion()
       action = { ...candidate, sample }
@@ -160,8 +170,8 @@ function actorFor(model) {
         body.position.set(0,0,0)
         body.quaternion.identity()
         resetPose()
-        action.sample(time)
-        if (center) {
+        action.sample(time, center)
+        if (center && !action.skipIK) {
           const bone = hips || targets[action.index]
           const base = hipRest || rest[action.index]?.position
           if (bone && base) {
@@ -171,7 +181,8 @@ function actorFor(model) {
         }
       }
       model.process?.()
-      dynamics?.update(dt, physics, dance, reset)
+      // Retargeted tracks already solve limb angles without MMD IK targets.
+      dynamics?.update(dt, physics, dance && !action.skipIK, reset)
       if (vrm) {
         // Split spring simulation from the rest of VRM.update so disabling
         // physics doesn't disable humanoid, gaze or expression updates.

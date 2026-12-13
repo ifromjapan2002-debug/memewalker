@@ -21,7 +21,7 @@ function notify(message,ms=3400){
   $('toast').hidden=false
   timeout=setTimeout(()=>$('toast').hidden=true,ms)
 }
-const titles={cast:'キャストと素材',layout:'配置とサイズ',moves:'動作とダンス',more:'設定・診断',help:'Meme Walker',article:'アプリ情報',safety:'ゴーグル表示'}
+const titles={consent:'画面を録画',cast:'キャストと素材',layout:'配置とサイズ',moves:'動作とダンス',more:'設定・診断',help:'Meme Walker',article:'アプリ情報',safety:'ゴーグル表示'}
 function show(panel){
   document.querySelectorAll('#sheet section').forEach(el=>el.hidden=el.id!==panel)
   $('title').textContent=titles[panel]
@@ -194,6 +194,7 @@ on('forget',()=>task(async()=>{await forgetSet();notify('保存セットを削�
 
 function labels(){
   height=+$('height').value/100
+  if(seatOffset&&cast.length)seatOffset=height*cast[0].driver.seatHeight
   for(const [key,unit] of Object.entries({height:' cm',yaw:'°',lift:' cm',speed:' 倍',gap:' 身長分'}))
     $(key+'Label').value=$(key).value+unit
 }
@@ -227,7 +228,7 @@ function setPreview(value){
 function place(x,y){
   if(preview){home();return}
   if(frame?.tracking!=='normal')return notify('床や机を映し、追跡が正常になるまでお待ちください')
-  pending={seat:requestSeat,started:performance.now(),prior:frame.anchor}
+  pending={seat:requestSeat,started:performance.now(),prior:frame.placement}
   send({type:'place',x,y,estimated:$('estimated').checked})
 }
 on('place',()=>place(.5,.5))
@@ -246,7 +247,7 @@ function onFrame(data){
   lastFrameAt=performance.now()
   frame=data
   if(pending&&lastFrameAt-pending.started>1800)pending=null
-  if(frame.anchor&&pending&&(!pending.prior||frame.anchor.some((v,i)=>v!==pending.prior[i]))){
+  if(frame.anchor&&pending&&frame.placement!==pending.prior){
     const inv=new T.Matrix4().fromArray(frame.view).invert().elements
     baseYaw=Math.atan2(inv[12]-frame.anchor[12],inv[14]-frame.anchor[14])
     home()
@@ -258,10 +259,11 @@ function onFrame(data){
   }
 }
 function onEvent(data){
-  if(data.message)notify(data.message)
+  if(data.message&&!data.recording&&!data.goggles)notify(data.message)
   if(data.goggles!=null){split=data.goggles;hud.hidden=split}
   if(data.recording!=null){
     recording=data.recording
+    $('rec').hidden=!recording
     $('video').textContent=recording?'停止':'録画'
     $('video').classList.toggle('record',recording)
     hud.hidden=recording
@@ -289,8 +291,15 @@ canvas.onclick=e=>{
 }
 on('video',()=>{
   if(preview)return notify('AR表示に戻ってください')
-  send({type:'video',enabled:!recording})
+  if(!recording)return show('consent')
+  send({type:'video',enabled:false})
 })
+on('consentStart',()=>{
+  sheet.close()
+  $('toast').hidden=true
+  send({type:'video',enabled:true})
+})
+on('rec',()=>send({type:'video',enabled:false}))
 on('photo',()=>{
   if(preview||recording)return notify('AR表示で録画停止中に撮影できます')
   hud.hidden=$('toast').hidden=true
@@ -303,7 +312,7 @@ on('photo',()=>{
 
 let width=0,heightPx=0,dpr=0
 function resize(){
-  const target=$('lite').checked?.8:Math.min(2,devicePixelRatio)
+  const target=$('lite').checked ? 0.8 : Math.min(2,devicePixelRatio)
   if(width===innerWidth&&heightPx===innerHeight&&dpr===target)return
   width=innerWidth;heightPx=innerHeight;dpr=target
   renderer.setPixelRatio(dpr)
@@ -331,11 +340,12 @@ function positionCamera(){
 }
 function update(dt){
   const view=camera.matrixWorld.elements
-  const walk=stride(stick.x,stick.y,Math.atan2(view[8],view[10]),run,height,dt)
+  const yaw=T.MathUtils.degToRad(+$('yaw').value)
+  const walk=stride(stick.x,stick.y,Math.atan2(view[8],view[10])+yaw,run,height,dt)
   if(walk&&action!=='jump'){
     const desired=run?'run':'walk'
-    if(action!==desired)change(desired)
-    heading=walk.heading
+    if(action!==desired||!playing)change(desired)
+    heading=walk.heading-yaw
     travel+=walk.distance
     group.position.x+=walk.x
     group.position.z+=walk.z
@@ -348,7 +358,6 @@ function update(dt){
   group.rotation.y=heading+T.MathUtils.degToRad(+$('yaw').value)
   group.position.y=+$('lift').value/100-seatOffset
   ring.scale.setScalar(height)
-  ring.visible=!hud.hidden&&!recording&&seatOffset===0
   const ai=action==='ai'?sampleStudio(clip,time,$('translate').checked):null
   const formation=$('formation').value
   const physics=$('physics').checked
@@ -362,6 +371,7 @@ function update(dt){
   }
 }
 function draw(){
+  ring.visible=!hud.hidden&&!recording&&seatOffset===0
   renderer.clear()
   if(split){
     for(let i=0;i<2;i++){

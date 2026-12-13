@@ -58,3 +58,32 @@ test('JSON import checks clip length, shape, finite coordinates and visibility',
   valid.frames[3].root.x=Infinity
   assert.throws(()=>validatePose(valid))
 })
+
+import {encodeVRMA} from '../src/studio-vrma.js'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {VRMAnimationLoaderPlugin} from '@pixiv/three-vrm-animation'
+
+test('VRMA exports a timed, mesh-free 15-bone skeleton read by the Pixiv plugin',async()=>{
+  const frames=samples()
+  for(let i=0;i<frames.length;i++) {
+    const p=frames[i].landmarks
+    for (const [j,x,y] of [[11,.17,.4],[12,-.17,.4],[13,.4,.4],[14,-.4,.4],[15,.6,.4+i*.01],[16,-.6,.4],
+      [23,.1,0],[24,-.1,0],[25,.1,-.4],[26,-.1,-.4],[27,.1,-.8],[28,-.1,-.8]]) {
+      p[j]={x,y,z:0,visibility:1}
+    }
+  }
+  const clip=compilePose(frames,1)
+  const loader=new GLTFLoader().register(parser=>new VRMAnimationLoaderPlugin(parser))
+  for(const translate of [true,false]) {
+    const gltf=await loader.parseAsync(encodeVRMA(clip,translate).buffer,'')
+    assert.equal(gltf.parser.json.meshes,undefined)
+    const animation=gltf.userData.vrmAnimations[0]
+    assert.equal(animation.duration,1)
+    assert.equal(animation.humanoidTracks.rotation.size,15)
+    const arm=animation.humanoidTracks.rotation.get('leftLowerArm')
+    assert.ok(Math.abs(arm.values.at(-2)-arm.values[2])>.1)
+    const hips=animation.humanoidTracks.translation.get('hips')
+    if (translate) assert.ok(hips.values.at(-3)>.2)
+    else assert.equal(hips.values.at(-3),0)
+  }
+})

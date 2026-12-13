@@ -62,10 +62,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         int gap = (int) (20 * getResources().getDisplayMetrics().density);
         explanation.setPadding(gap, gap, gap, 0);
         explanation.setAutoLinkMask(Linkify.WEB_URLS);
-        explanation.setText("安全な場所で周囲を確認し、立ち止まって使用してください。\n\n" +
-            "このアプリは Google が提供する Google Play 開発者サービス（ARCore）を使用します。" +
-            "AR 機能には Google 利用規約と Google プライバシー ポリシーが適用されます。\n" +
-            "https://policies.google.com/terms\nhttps://policies.google.com/privacy");
+        explanation.setText(R.string.ar_disclosure);
         ScrollView scroller = new ScrollView(this);
         scroller.addView(explanation);
         new AlertDialog.Builder(this).setTitle("Meme Walker ・ AR の利用")

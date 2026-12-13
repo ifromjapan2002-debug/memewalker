@@ -27,6 +27,11 @@ try {
   const page=await browser.newPage({viewport:{width:390,height:844}})
   page.setDefaultTimeout(15000)
   const errors=[]
+  if(process.env.MW_TEST_DEBUG) {
+    page.on('console',m=>console.log(m.type(),m.text().slice(0,200)))
+    page.on('pageerror',e=>console.error(e))
+    page.on('requestfailed',r=>console.log(r.url(),r.failure()))
+  }
   page.on('pageerror',e=>errors.push(e.message))
   await page.route('**/*',route=>{
     const url=new URL(route.request().url())
@@ -43,6 +48,10 @@ try {
   }
   await studio()
   await page.setInputFiles('#ai-video',video)
+  if(process.env.MW_TEST_DEBUG) {
+    const timer=setInterval(()=>page.textContent('#ai-info').then(console.log).catch(()=>clearInterval(timer)),3000)
+    timer.unref()
+  }
   await page.waitForSelector('#ai-bar',{state:'hidden',timeout:300000})
   const info=await page.textContent('#ai-info')
   console.log(info)
@@ -55,6 +64,11 @@ try {
   const path=await (await download).path()
   const clip=validatePose(JSON.parse(await readFile(path,'utf8')))
   assert.ok(clip.detected>0)
+  const binary=page.waitForEvent('download')
+  await page.click('#ai-vrma')
+  const bytes=await readFile(await (await binary).path())
+  assert.equal(bytes.readUInt32LE(0),0x46546c67)
+  assert.equal(bytes.readUInt32LE(8),bytes.length)
   await page.click('#ai-use')
   await page.waitForSelector('[data-action=ai].active',{state:'attached'})
   await page.waitForTimeout(500)

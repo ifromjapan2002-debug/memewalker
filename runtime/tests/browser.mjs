@@ -1,0 +1,96 @@
+// Headless integration test of the *packaged* runtime, never an AR device test.
+import {chromium} from 'playwright-core'
+import {readFile} from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import {pmx,vmd,vrm,vrma} from './assets-fixtures.js'
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
+try{
+  const page=await browser.newPage({viewport:{width:390,height:844}})
+  const errors=[],external=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('console',m=>{if(m.type()==='error')console.warn(m.text().slice(0,250))})
+  await page.route('**/*',async route=>{
+    const url=new URL(route.request().url())
+    if(url.origin!=='https://app.test'){external.push(url.origin);return route.abort()}
+    if(!/^\/[\w.-]+\.(js|html|css)$/.test(url.pathname))return route.abort()
+    await route.fulfill({body:await readFile(new URL('../../dist'+url.pathname,import.meta.url)),
+      contentType:({'js':'text/javascript','css':'text/css','html':'text/html'})[url.pathname.split('.').pop()]+';charset=utf-8'})
+  })
+  page.setDefaultTimeout(12000)
+  const click=id=>page.click('#'+id)
+  const panel=name=>page.click('[data-panel='+name+']')
+  const wait=async()=>{await page.waitForSelector('#busy',{state:'hidden'});await page.waitForTimeout(200)}
+  const value=id=>page.textContent('#'+id)
+  const file=async(id,name,bytes)=>{
+    await panel('cast')
+    await page.setInputFiles('#'+id+'File',{name,mimeType:'application/octet-stream',buffer:Buffer.from(bytes)})
+    await wait()
+    const roster=await value('roster')
+    assert.ok(roster.includes(name),roster+' '+await value('toast'))
+  }
+  await page.goto('https://app.test/index.html')
+  await click('begin')
+  await page.waitForFunction(()=>document.querySelector('#tracking').textContent.includes('試写'))
+  if(process.env.MW_SCREEN)await page.screenshot({path:process.env.MW_SCREEN})
+  await panel('moves')
+  await page.click('[data-action="dance"]')
+  for(const n of [2,3,5,8,1]){
+    await panel('cast')
+    await page.selectOption('#count',String(n))
+    await wait()
+    assert.equal((await value('roster')).split('\n').length,n)
+  }
+  console.log('Demo: playback / 1–8 cast transitions')
+  await file('model','衣装.pmx',pmx())
+  await file('motion','振付.vmd',vmd())
+  await panel('cast')
+  await click('save')
+  await wait()
+  assert.match(await value('toast'),/保存しました/)
+  await file('model','one.vrm',vrm())
+  await file('motion','test.vrma',vrma())
+  await panel('cast')
+  await page.setInputFiles('#modelFile',{name:'bad.pmx',mimeType:'application/octet-stream',buffer:Buffer.alloc(10)})
+  await wait()
+  assert.match(await value('roster'),/one.vrm.*test.vrma/)
+  await panel('cast')
+  await click('load')
+  await wait()
+  assert.match(await value('roster'),/衣装.pmx.*振付.vmd/)
+  console.log('PMX/VMD + VRM/VRMA, rejected invalid PMX, restored saved set')
+  await page.addInitScript(()=>{
+    window.commands=[]
+    window.Android={postMessage:r=>commands.push(JSON.parse(r))}
+  })
+  await page.reload()
+  await page.waitForFunction(()=>window.commands.some(c=>c.type==='ready'))
+  await page.evaluate(()=>{
+    const unit=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+    window.frame={projection:unit,view:unit,anchor:null,tracking:'normal',placement:0}
+    MW.frame(frame)
+  })
+  await panel('layout')
+  await click('seat')
+  await click('place')
+  assert.ok(await page.evaluate(()=>commands.some(c=>c.type==='place'&&c.x===.5&&c.y===.5)))
+  await page.evaluate(()=>MW.frame({...frame,anchor:frame.view,placement:1}))
+  assert.equal(await value('now'),'座る')
+  await click('clean')
+  await page.mouse.click(180,250)
+  assert.ok(await page.isVisible('#hud'))
+  await click('video')
+  await click('consentStart')
+  await page.evaluate(()=>MW.event({recording:true}))
+  await click('rec')
+  assert.deepEqual(await page.evaluate(()=>commands.filter(c=>c.type==='video').map(c=>c.enabled)),[true,false])
+  await page.evaluate(()=>MW.event({recording:false}))
+  await page.setViewportSize({width:844,height:390})
+  await panel('more')
+  await click('goggles')
+  await click('enter')
+  await page.mouse.click(165,120)
+  assert.deepEqual(await page.evaluate(()=>commands.filter(c=>c.type==='goggles').map(c=>c.enabled)),[true,false])
+  console.log('Simulated Android calls: placement, seated state, hide, record, goggles')
+  assert.deepEqual(external,[])
+  assert.deepEqual(errors,[])
+}finally{await browser.close()}

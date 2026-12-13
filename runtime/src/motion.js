@@ -11,10 +11,11 @@ const { PI, sin, cos, sqrt } = Math;
 const tau = PI*2;
 const sides = [['left',1,'左'],['right',-1,'右']];
 const aliases = {
-  hips:['hips','pelvis','下半身'], spine:['spine','上半身','chest'], head:['head','頭']
+  hips:['hips','pelvis','下半身'], spine:['spine','上半身','chest'], chest:['chest','上半身2','spine1'],
+  upperChest:['upperchest','上半身3','spine2'], neck:['neck','首'], head:['head','頭']
 };
 const segments = {
-  UpperArm:['upperarm','arm','腕'],LowerArm:['lowerarm','forearm','elbow','ひじ','肘'],
+  Shoulder:['shoulder','clavicle','肩'],UpperArm:['upperarm','arm','腕'],LowerArm:['lowerarm','forearm','elbow','ひじ','肘'],
   Hand:['hand','wrist','手首','手腕'],UpperLeg:['upperleg','upleg','thigh','足','脚','大腿'],
   LowerLeg:['lowerleg','knee','shin','leg','ひざ','膝','小腿'],Foot:['foot','ankle','足首']
 };
@@ -30,7 +31,7 @@ function key(name) {
 
 // Cache canonical positions and parent frames once at bind, even under scaled AR parents.
 // Desired rotations are absolute deltas, converted back to each joint's native local axes.
-function bind(actor) {
+export function bind(actor) {
   const {body,vrm} = actor;
   actor.resetPose?.();
   body.updateWorldMatrix(true,true);
@@ -90,7 +91,7 @@ function aim(pose,limb,u,v) {
 
 // Analytic two-link IK. In stance the ankle target recedes exactly as far as the
 // actor advances. Reach and knee bend come from the imported bone lengths.
-function reach(pose,limb,target,pole) {
+export function reach(pose,limb,target,pole) {
   const {A,B} = limb;
   const distance = clamp(target.length(),Math.abs(A-B)+1e-5,A+B-1e-6);
   if (target.lengthSq()<1e-12) target.set(0,-1,0);
@@ -106,7 +107,7 @@ function reach(pose,limb,target,pole) {
   aim(pose,limb,knee,n.multiplyScalar(distance).sub(knee));
 }
 
-function apply(actor,rig,pose) {
+export function apply(actor,rig,pose) {
   actor.body.position.copy(pose.shift);
   actor.body.quaternion.copy(pose.turn);
   for (const j of rig.ordered) {

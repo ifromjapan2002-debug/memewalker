@@ -46,3 +46,4 @@ output{float:right}
 #actions{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
 #actions button{padding:7px 2px}
 @media(orientation:landscape) and (max-height:540px){#tools{max-width:none;position:absolute;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:72px}.badge{max-width:310px;margin-right:auto}dialog{max-height:96%}}
+#rec{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#b6193d;color:white;z-index:3}

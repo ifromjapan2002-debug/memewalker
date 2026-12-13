@@ -1,5 +1,6 @@
 import {extractVideo} from './studio-video.js'
 import {sampleStudio,validatePose} from './studio-pose.js'
+import {encodeVRMA} from './studio-vrma.js'
 export {sampleStudio}
 
 const maxBytes = 5_000_000
@@ -48,12 +49,26 @@ async function library(method,...args) {
   } finally { db.close() }
 }
 
-function exportClip(clip) {
+function exportClip(clip,vrma=false) {
+  if (vrma) {
+    const name='motion.vrma'
+    const bytes=encodeVRMA(clip,document.getElementById('translate')?.checked ?? true)
+    if (window.MW?.native) {
+      let binary=''
+      for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,i+8192))
+      return window.MW.send({type:'export',name,base64:btoa(binary)})
+    }
+    return download(name,new Blob([bytes],{type:'application/octet-stream'}))
+  }
   const name='motion.mwpose.json'
   const data=JSON.stringify(clip,(k,n)=>typeof n==='number' && k!=='duration' ? +n.toFixed(6) : n)
   const blob=new Blob([data],{type:'application/json'})
   if(blob.size>maxBytes) throw Error('書き出し上限は5 MBです。')
   if(window.MW?.native) return window.MW.send({type:'export',name,data})
+  download(name,blob)
+}
+
+function download(name,blob) {
   const anchor=document.createElement('a')
   anchor.download=name
   anchor.href=URL.createObjectURL(blob)
@@ -78,6 +93,8 @@ export async function openStudio() {
         <input id="ai-scrub" aria-label="動作の位置" type="range" min="0" step="0.001" value="0">
         <div class="row"><button id="ai-play">一時停止</button><button id="ai-use" class="primary">動作を適用</button></div>
         <div class="row"><button id="ai-keep">端末に保存</button><button id="ai-export">JSON書き出し</button></div>
+        <button id="ai-vrma">VRMA書き出し</button>
+        <small>JSONはこの画面の「動作を開く」で再利用できます。VRMAには「AI の移動を反映」の設定が適用されます。</small>
       </div>
       <div class="col" id="ai-library">
         <h3>保存した動作</h3>
@@ -133,6 +150,7 @@ export async function openStudio() {
   $('use').onclick=()=>{chosen=clip;modal.close()}
   $('choose').onclick=()=>$('video').click()
   $('read').onclick=()=>$('pose').click()
+  $('vrma').onclick=()=>{try{exportClip(clip,true)}catch(error){status(error.message)}}
   $('export').onclick=()=>{try{exportClip(clip)}catch(error){status(error.message)}}
   $('keep').onclick=async()=>{
     try {
