@@ -80,7 +80,15 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
         });
     }
 
-    void setGoggles(boolean enabled) { queue.post(() -> goggles = enabled); }
+    void setGoggles(boolean enabled) {
+        queue.post(() -> {
+            if (goggles != enabled) {
+                goggles = enabled;
+                rotation = -1; // refresh ARCore's projection AND camera UVs together
+                tap = null;
+            }
+        });
+    }
 
     void place(float u, float v, boolean allowEstimate) {
         queue.post(() -> {
@@ -156,7 +164,7 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
         try {
             int current = display.getRotation();
             if (current != rotation) {
-                session.setDisplayGeometry(current, width, height);
+                session.setDisplayGeometry(current, goggles ? Math.max(1, width / 2) : width, height);
                 rotation = current;
             }
             Frame frame = session.update();
@@ -187,6 +195,7 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
             updateInfo();
             output.frame("{\"view\":" + Arrays.toString(view) +
                     ",\"projection\":" + Arrays.toString(projection) +
+                    ",\"goggles\":" + goggles +
                     ",\"anchor\":" + location + ",\"placement\":" + placement + ",\"tracking\":\"" + status +
                     "\",\"info\":\"" + info + "\"}");
             queue.post(draw);

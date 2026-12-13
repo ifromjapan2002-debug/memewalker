@@ -4,6 +4,7 @@ import SceneKit
 import simd
 import WebKit
 import AVFoundation
+import CoreImage
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {}
@@ -28,28 +29,79 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-// Scale the full camera layer, then duplicate it exactly. There is only one AR session.
-// The clear WebGL overlay reproduces this layout separately in goggles mode.
+// Use a single ARSession but draw its actual camera image into both eye rectangles.
+// Replicating the ARSCNView's GPU layer can leave the second eye black.
 final class CameraContainer: UIView {
-    override class var layerClass: AnyClass { CAReplicatorLayer.self }
     let camera = ARSCNView(frame: .zero)
-    var split = false { didSet { setNeedsLayout() } }
+    private let eyes = UIView(frame: .zero)
+    private let left = CALayer()
+    private let right = CALayer()
+    private let imageContext = CIContext(options: [.cacheIntermediates: false])
+    var split = false {
+        didSet {
+            eyes.isHidden = !split
+            if !split { left.contents = nil; right.contents = nil }
+            setNeedsLayout()
+        }
+    }
+    var eyeSize: CGSize {
+        CGSize(width: max(1, floor(bounds.width / 2)), height: max(1, bounds.height))
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = true
         addSubview(camera)
+        eyes.backgroundColor = .black
+        eyes.isUserInteractionEnabled = false
+        eyes.isHidden = true
+        addSubview(eyes)
+        for eye in [left, right] {
+            eye.contentsGravity = .resize
+            eye.masksToBounds = true
+            eyes.layer.addSublayer(eye)
+        }
     }
     required init?(coder: NSCoder) { fatalError("Storyboard not used") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let replicator = layer as? CAReplicatorLayer else { return }
-        camera.bounds = bounds
-        camera.center = CGPoint(x: split ? bounds.width / 4 : bounds.midX, y: bounds.midY)
-        camera.transform = CGAffineTransform(scaleX: split ? 0.5 : 1, y: 1)
-        replicator.instanceCount = split ? 2 : 1
-        replicator.instanceTransform = CATransform3DMakeTranslation(bounds.width / 2, 0, 0)
+        camera.frame = bounds
+        eyes.frame = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        left.frame = CGRect(origin: .zero, size: eyeSize)
+        right.frame = CGRect(x: bounds.width - eyeSize.width, y: 0,
+                             width: eyeSize.width, height: eyeSize.height)
+        CATransaction.commit()
+    }
+
+    // ARKit's transform uses normalized top-left image coordinates. Core Image
+    // uses bottom-left pixels; convert both sides before cropping the eye image.
+    func drawEyes(_ frame: ARFrame, orientation: UIInterfaceOrientation) -> Bool {
+        guard split, bounds.width > bounds.height else { return false }
+        let viewport = eyeSize
+        let scale = min(1.0, 640.0 / max(viewport.width, viewport.height))
+        let w = max(1, (viewport.width * scale).rounded())
+        let h = max(1, (viewport.height * scale).rounded())
+        let image = CIImage(cvPixelBuffer: frame.capturedImage)
+        let source = image.extent
+        guard source.width > 0, source.height > 0 else { return false }
+        let normalize = CGAffineTransform(a: 1/source.width, b: 0, c: 0,
+                                          d: -1/source.height, tx: 0, ty: 1)
+        let pixels = CGAffineTransform(a: w, b: 0, c: 0, d: -h, tx: 0, ty: h)
+        let fitted = image.transformed(by: normalize)
+            .transformed(by: frame.displayTransform(for: orientation, viewportSize: viewport))
+            .transformed(by: pixels)
+        guard let output = imageContext.createCGImage(fitted, from: CGRect(x: 0, y: 0, width: w, height: h)) else {
+            return false
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        left.contents = output
+        right.contents = output
+        CATransaction.commit()
+        return true
     }
 }
 
@@ -71,6 +123,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
     private var lastInfo = ""
     private var limitedCount = 0
     private var normal = false
+    private var lastEyeFrame: TimeInterval = 0
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
 
@@ -128,6 +181,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
 
     func suspend() {
         UIApplication.shared.isIdleTimerDisabled = false
+        if preview.split { setGoggles(false) }
         ar.session.pause()
         running = false
         normal = false
@@ -197,10 +251,9 @@ final class WalkerController: UIViewController, ARSessionDelegate {
             place(at: CGPoint(x: ar.bounds.width * CGFloat(x), y: ar.bounds.height * CGFloat(y)),
                   estimated: command["estimated"] as? Bool == true)
         case "goggles":
-            preview.split = command["enabled"] as? Bool == true
-            event(preview.split ? "着席したまま使用してください。左右は同一映像です。" : "通常表示", goggles: preview.split)
+            setGoggles(command["enabled"] as? Bool == true)
         case "photo":
-            guard running, let png = command["overlay"] as? String else {
+            guard !preview.split, running, let png = command["overlay"] as? String else {
                 event("AR画面を表示してから撮影してください。")
                 return
             }
@@ -240,6 +293,14 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         }
     }
 
+    private func setGoggles(_ enabled: Bool) {
+        let landscape = view.window?.windowScene?.interfaceOrientation.isLandscape == true
+        preview.split = enabled && running && landscape && preview.bounds.width > preview.bounds.height
+        lastEyeFrame = 0
+        event(preview.split ? "着席したまま使用してください。左右は同一映像です。" :
+              (enabled ? "ARを開始し、端末を横向きにしてください。" : "通常表示"), goggles: preview.split)
+    }
+
     private func tracking(_ state: ARCamera.TrackingState) -> String {
         switch state {
         case .normal: return "normal"
@@ -275,14 +336,28 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         }
         // Never queue stale frames across the WebKit process boundary.
         guard !frameInFlight else { return }
+        if preview.split && (!orientation.isLandscape || preview.bounds.width <= preview.bounds.height) {
+            setGoggles(false)
+        }
+        if preview.split {
+            // Render only the latest image, at up to 30 Hz, and send its matching pose.
+            guard frame.timestamp - lastEyeFrame >= 1.0/30.0 else { return }
+            guard preview.drawEyes(frame, orientation: orientation) else {
+                setGoggles(false)
+                event("ゴーグル映像を取得できませんでした。")
+                return
+            }
+            lastEyeFrame = frame.timestamp
+        }
         let camera = frame.camera
         let viewMatrix = camera.viewMatrix(for: orientation)
-        let projection = camera.projectionMatrix(for: orientation, viewportSize: ar.bounds.size,
+        let projection = camera.projectionMatrix(for: orientation, viewportSize: preview.split ? preview.eyeSize : ar.bounds.size,
                                                  zNear: CGFloat(CameraMath.near), zFar: CGFloat(CameraMath.far))
         let p = projection.columns
         let transform: Any = anchor.map { Self.columns($0.transform) as Any } ?? NSNull()
         let payload: [String: Any] = [
             "tracking": state, "info": lastInfo, "anchor": transform, "placement": placement,
+            "goggles": preview.split,
             "view": Self.columns(viewMatrix), "projection": CameraMath.projection(p.0, p.1, p.2, p.3)
         ]
         frameInFlight = true
@@ -294,6 +369,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
     }
 
     func sessionWasInterrupted(_ session: ARSession) {
+        if preview.split { setGoggles(false) }
         normal = false
         event("ARが中断されました。")
     }
@@ -304,6 +380,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
 
     func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
     func session(_ session: ARSession, didFailWithError error: Error) {
+        if preview.split { setGoggles(false) }
         running = false
         normal = false
         event("ARエラー \(error.localizedDescription) カメラの設定を確認し、追跡をリセットしてください。")

@@ -317,13 +317,17 @@ function onFrame(data){
 function onEvent(data){
   if(data.message&&!data.recording&&!data.goggles)notify(data.message)
   if(data.preview!=null)setPreview(data.preview)
-  if(data.goggles!=null){split=data.goggles;hud.hidden=split}
+  if(data.goggles!=null){
+    split=!!data.goggles
+    hud.hidden=split||recording
+    if(!split&&data.message)notify(data.message)
+  }
   if(data.recording!=null){
     recording=data.recording
     $('rec').hidden=!recording
     $('video').textContent=recording?'停止':'録画'
     $('video').classList.toggle('record',recording)
-    hud.hidden=recording
+    hud.hidden=recording||split
   }
 }
 window.MW={frame:onFrame,event:onEvent,native,send}
@@ -331,7 +335,8 @@ on('clean',()=>{hud.hidden=true;notify('タップで操作を再表示',1400)})
 on('goggles',()=>show('safety'))
 function goggles(enabled){
   split=enabled
-  hud.hidden=enabled
+  stick.x=stick.y=0
+  hud.hidden=enabled||recording
   $('toast').hidden=true
   send({type:'goggles',enabled})
 }
@@ -339,6 +344,8 @@ on('enter',()=>{
   sheet.close()
   if(innerWidth<innerHeight)return notify('端末を横向きにしてください')
   if(preview&&native||recording)return notify('AR表示で録画を停止してからお試しください')
+  if(native&&(!frame?.anchor||frame.tracking!=='normal'||performance.now()-lastFrameAt>1800))
+    return notify('先にARでキャラクターを配置し、追跡が正常になってから開始してください')
   goggles(true)
 })
 canvas.onclick=e=>{
@@ -374,11 +381,13 @@ function resize(){
   width=innerWidth;heightPx=innerHeight;dpr=target
   renderer.setPixelRatio(dpr)
   renderer.setSize(width,heightPx,false)
-  camera.aspect=width/heightPx
+  camera.aspect=(split?width/2:width)/heightPx
 }
 function positionCamera(){
   camera.matrixAutoUpdate=preview
-  world.visible=preview||!!(frame?.anchor&&lastFrameAt&&performance.now()-lastFrameAt<1800)
+  camera.aspect=(split?width/2:width)/heightPx
+  // Do not overlay a full-screen projection on a half-screen camera (or vice versa).
+  world.visible=preview||!!(frame?.anchor&&lastFrameAt&&performance.now()-lastFrameAt<1800&&!!frame.goggles===split)
   if(preview){
     camera.updateProjectionMatrix()
     const span=($('formation').value==='rows'?Math.ceil(cast.length/2):cast.length)
@@ -435,7 +444,8 @@ function draw(){
   renderer.clear()
   if(split){
     for(let i=0;i<2;i++){
-      renderer.setViewport(i*width/2,0,width/2,heightPx)
+      const eye=Math.floor(width/2)
+      renderer.setViewport(i===0?0:width-eye,0,eye,heightPx)
       renderer.render(scene,camera)
     }
   }else{
@@ -456,7 +466,7 @@ function diagnostics(now){
 function tick(now){
   requestAnimationFrame(tick)
   if(busy||document.hidden||!cast.length)return
-  if(split&&innerWidth<innerHeight)goggles(false)
+  if(split&&(innerWidth<=innerHeight||preview&&native||recording))goggles(false)
   if($('lite').checked&&now-previous<31)return
   const dt=previous&&playing?Math.min(.1,(now-previous)/1000)*+$('speed').value:0
   previous=now

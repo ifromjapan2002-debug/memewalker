@@ -177,7 +177,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
                 if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
                     ar.place(x, y, message.optBoolean("estimated"));
             }
-            case "pause" -> { paused = true; syncAR(); }
+            case "pause" -> { if (goggles) toggleGoggles(false); paused = true; syncAR(); }
             case "resume" -> {
                 if (paused && !consent && ready) {
                     disclosure();
@@ -208,7 +208,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     }
 
     private void toggleGoggles(boolean enabled) {
-        goggles = enabled && web.getWidth() > web.getHeight();
+        goggles = enabled && resumed && consent && !paused && installed && web.getWidth() > web.getHeight();
         ar.setGoggles(goggles);
         event(goggles ? "左右同一映像。座ったまま使用してください。" :
                 (enabled ? "端末を横向きにしてください。" : "通常表示"), null, goggles);
@@ -321,6 +321,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
 
     @Override protected void onPause() {
         resumed = false;
+        if (goggles) toggleGoggles(false);
         syncAR();
         capture.stop();
         web.onPause();
