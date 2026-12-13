@@ -130,10 +130,14 @@ final class Capture: NSObject, RPScreenRecorderDelegate {
         }
     }
 
-    func screenRecorder(_ screenRecorder: RPScreenRecorder, didStopRecordingWith previewViewController: RPPreviewViewController?,
+    nonisolated func screenRecorder(_ screenRecorder: RPScreenRecorder, didStopRecordingWith previewViewController: RPPreviewViewController?,
                         error: Error?) {
-        busy = false
-        notify?(error?.localizedDescription ?? "録画が中断されました。", false)
+        // ReplayKit may call this delegate on a background thread.
+        let message = error?.localizedDescription ?? "録画が中断されました。"
+        DispatchQueue.main.async { [weak self] in
+            self?.busy = false
+            self?.notify?(message, false)
+        }
     }
 
     func share(json: String?, base64: String?, name: String, from controller: UIViewController) {
