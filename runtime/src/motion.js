@@ -1,0 +1,375 @@
+// Poses use the actor frame (+Z forward, Y up, units = standing heights).
+// Neither the native anchor nor the imported mesh's bind matrices are modified.
+import { Vector3, Quaternion, Euler, Matrix4, MathUtils } from 'three';
+export { createDemo } from './demo.js';
+
+const V = (x,y,z) => new Vector3(x,y,z);
+const Q = (x=0,y=0,z=0) => new Quaternion().setFromEuler(new Euler(x,y,z,'YXZ'));
+const { clamp } = MathUtils;
+const smooth = x => MathUtils.smoothstep(x,0,1);
+const { PI, sin, cos, sqrt } = Math;
+const tau = PI*2;
+const sides = [['left',1,'左'],['right',-1,'右']];
+const aliases = {
+  hips:['hips','pelvis','下半身'], spine:['spine','上半身','chest'], head:['head','頭']
+};
+const segments = {
+  UpperArm:['upperarm','arm','腕'],LowerArm:['lowerarm','forearm','elbow','ひじ','肘'],
+  Hand:['hand','wrist','手首','手腕'],UpperLeg:['upperleg','upleg','thigh','足','脚','大腿'],
+  LowerLeg:['lowerleg','knee','shin','leg','ひざ','膝','小腿'],Foot:['foot','ankle','足首']
+};
+for (const [name,,jp] of sides) {
+  for (const [suffix,labels] of Object.entries(segments)) {
+    aliases[name+suffix] = labels.flatMap(s => [jp+s,name+s,name[0]+s,s+name[0]]);
+  }
+}
+function key(name) {
+  return name.normalize('NFKC').toLowerCase().replace(/[\s._:\-]/gu,'')
+    .replace(/^(mixamorig\d*|jbip|bip\d*|armature|def)/,'');
+}
+
+// Cache canonical positions and parent frames once at bind, even under scaled AR parents.
+// Desired rotations are absolute deltas, converted back to each joint's native local axes.
+function bind(actor) {
+  const {body,vrm} = actor;
+  actor.resetPose?.();
+  body.updateWorldMatrix(true,true);
+  const inverse = body.matrixWorld.clone().invert();
+  const candidates = new Map();
+  if (!vrm) body.traverse(b => { if (b.isBone) candidates.set(key(b.name),b); });
+  const joints = {}, byBone = new Map();
+  for (const [name,labels] of Object.entries(aliases)) {
+    const b = vrm ? vrm.humanoid.getNormalizedBoneNode(name) :
+      labels.map(s=>candidates.get(key(s))).find(Boolean);
+    if (!b || byBone.has(b)) continue;
+    const parentQ = new Quaternion();
+    new Matrix4().multiplyMatrices(inverse,b.parent.matrixWorld).decompose(V(),parentQ,V());
+    const j = {
+      name,b,parentQ,invParentQ:parentQ.clone().invert(),
+      p: V().setFromMatrixPosition(b.matrixWorld).applyMatrix4(inverse),
+      rest:b.quaternion.clone()
+    };
+    joints[name] = j;
+    byBone.set(b,j);
+  }
+  const ordered = Object.values(joints);
+  for (const j of ordered) {
+    j.depth = 0;
+    for (let p=j.b.parent; p && p!==body; p=p.parent) {
+      if (!j.parent) j.parent=byBone.get(p);
+      j.depth++;
+    }
+  }
+  ordered.sort((a,b)=>a.depth-b.depth);
+  function chain(a,b,c) {
+    if (!a || !b || !c) return null;
+    const u = b.p.clone().sub(a.p), v = c.p.clone().sub(b.p);
+    const A=u.length(), B=v.length();
+    if (!(A>.001 && B>.001 && A+B<1.5)) return null;
+    return {a,b,c,u:u.normalize(),v:v.normalize(),A,B};
+  }
+  const limbs = sides.map(([side,s])=>({
+    s,arm:chain(joints[side+'UpperArm'],joints[side+'LowerArm'],joints[side+'Hand']),
+    leg:chain(joints[side+'UpperLeg'],joints[side+'LowerLeg'],joints[side+'Foot'])
+  }));
+  const legs = limbs.map(l=>l.leg).filter(Boolean);
+  const length = legs.length ? Math.min(...legs.map(l=>l.A+l.B)) : .45;
+  const hip = legs.length ? legs.reduce((v,l)=>v.add(l.a.p),V()).divideScalar(legs.length) :
+    joints.hips?.p.clone() || V(0,.5,0);
+  const sitY = legs.length ? Math.max(...legs.map(l=>l.B+l.c.p.y)) : .29;
+  return {joints,ordered,limbs,length,hip,sitY,seatHeight:Math.max(.005,sitY-.096*length)};
+}
+
+function aim(pose,limb,u,v) {
+  const upper = new Quaternion().setFromUnitVectors(limb.u,u.normalize());
+  // Carry twist into the forearm/shin before bending the second segment.
+  const lower = new Quaternion().setFromUnitVectors(limb.v.clone().applyQuaternion(upper),v.normalize());
+  pose.d[limb.a.name] = upper;
+  pose.d[limb.b.name] = lower.multiply(upper);
+}
+
+// Analytic two-link IK. In stance the ankle target recedes exactly as far as the
+// actor advances. Reach and knee bend come from the imported bone lengths.
+function reach(pose,limb,target,pole) {
+  const {A,B} = limb;
+  const distance = clamp(target.length(),Math.abs(A-B)+1e-5,A+B-1e-6);
+  if (target.lengthSq()<1e-12) target.set(0,-1,0);
+  const n = target.normalize();
+  const along = (A*A-B*B+distance*distance)/(2*distance);
+  pole.addScaledVector(n,-pole.dot(n));
+  if (pole.lengthSq()<1e-10) {
+    pole.set(1,0,0);
+    if (Math.abs(n.x)>.8) pole.set(0,1,0);
+    pole.addScaledVector(n,-pole.dot(n));
+  }
+  const knee = pole.setLength(sqrt(Math.max(0,A*A-along*along))).addScaledVector(n,along);
+  aim(pose,limb,knee,n.multiplyScalar(distance).sub(knee));
+}
+
+function apply(actor,rig,pose) {
+  actor.body.position.copy(pose.shift);
+  actor.body.quaternion.copy(pose.turn);
+  for (const j of rig.ordered) {
+    const d = pose.d[j.name];
+    const upstream = j.parent?.applied;
+    j.applied = d || upstream;
+    if (!d) {
+      j.b.quaternion.copy(j.rest);
+      continue;
+    }
+    const local = j.b.quaternion.copy(j.invParentQ);
+    if (upstream) local.multiply(temp.copy(upstream).invert());
+    local.multiply(d).multiply(j.parentQ).multiply(j.rest);
+  }
+}
+const temp = new Quaternion();
+
+function strideTarget(phase,stride,running) {
+  const stance = running ? .39 : .6;
+  const u = clamp((phase-stance)/(1-stance),0,1);
+  // A Hermite return path preserves horizontal velocity at heel strike / toe-off.
+  const swing = sin(PI*u);
+  const pitch = (running ? .97 : .48)*swing*cos(PI*u);
+  return {
+    z: stride*(.5*stance-phase+smooth(u)),
+    // Reserve toe/heel clearance where ankle pitch changes near contact.
+    y: Math.max(stride*(running ? .15 : .075)*swing*swing*(1+.28*cos(PI*u)),
+      (pitch>0 ? .114 : -.06)*sin(pitch)),
+    pitch
+  };
+}
+
+function procedural(rig,action,t,distance) {
+  const pose = {shift:V(),turn:Q(),d:{}};
+  const {hip,limbs,length:L,sitY,joints} = rig;
+  const run = action==='run', walking = run || action==='walk';
+  const stride = Math.min(run?1.1:.79,(run?2.45:1.74)*L);
+  const phase = ((distance/stride+(run ? .195 : .30))%1+1)%1;
+  const beat = tau*phase;
+  const breath = sin(t*2.1);
+  const shift = pose.shift;
+  let lean = .018, twist = .012*breath, tilt = 0;
+  let head = -.012*breath;
+  const dance = sin(t*tau), bounce = .5-.5*cos(t*2*tau);
+  const jump = action==='jump' ? clamp((t-.21)/.48,0,1) : 0;
+  const flight = 4*jump*(1-jump);
+  const compression = t<.21 ? sin(PI*t/.21) : t<.69 ? 0 : sin(PI*clamp((t-.69)/.25,0,1));
+  const inSeat = action==='sit';
+  const squat = action==='squat';
+  if (walking) {
+    shift.x = (run?.022:.045)*L*sin(beat-.27);
+    shift.y = L*(run ? -.086-.119*cos(beat*2-2.1) : -.034-.025*cos(beat*2-.3));
+    lean = run?.235:.058;
+    twist = (run?.19:.094)*cos(beat-.35);
+    tilt = -.043*sin(beat);
+    head = -.73*lean;
+  } else if (inSeat) {
+    shift.y = sitY-hip.y;
+    lean = .057;
+  } else if (squat) {
+    shift.y = -.42*L;
+    shift.z = -.26*L;
+    lean = .51;
+    head = -.37;
+  } else if (action==='bow') {
+    lean = .91*smooth(t/.6)*(1-smooth((t-1.45)/.62));
+    shift.z = -.11*L*lean;
+    head = .1*lean;
+  } else if (action==='jump') {
+    shift.y = L*(.40*flight-.206*compression);
+    lean = .27*compression;
+  } else if (action==='dance') {
+    shift.x = .15*L*dance;
+    shift.y = -L*(.055+.15*bounce);
+    tilt = -.15*dance;
+    twist = .28*cos(t*tau);
+  } else if (action==='sleep') {
+    pose.turn = Q(-PI/2);
+    shift.set(hip.x,.127,hip.z).sub(hip.clone().applyQuaternion(pose.turn));
+    lean = 0;
+    head = .095;
+  } else {
+    shift.y = -.011*L*(1+breath);
+  }
+
+  const feet = [];
+  for (const {leg,s} of limbs) {
+    if (!leg) continue;
+    const f = walking ? strideTarget((phase+(s<0?.5:0))%1,stride,run) : {z:0,y:0,pitch:0};
+    const ankle = leg.c.p.clone();
+    ankle.z += f.z;
+    ankle.y += f.y;
+    if (inSeat) ankle.z = leg.a.p.z+leg.A;
+    if (action==='jump') {
+      ankle.y += L*.49*flight;
+      ankle.z -= L*.17*flight;
+      f.pitch = .45*flight;
+    }
+    if (action!=='sleep') {
+      const dx = ankle.x-leg.a.p.x-shift.x, dz = ankle.z-leg.a.p.z-shift.z;
+      const reachY = sqrt(Math.max(0,(leg.A+leg.B)**2-dx*dx-dz*dz));
+      shift.y = Math.min(shift.y, ankle.y-leg.a.p.y+reachY);
+      feet.push({ankle,leg,pitch:f.pitch});
+    }
+  }
+  if (feet.length) pose.feet=feet;
+  for (const {ankle,leg,pitch} of feet) {
+    reach(pose,leg,ankle.clone().sub(leg.a.p).sub(shift),V(0,0,1));
+    pose.d[leg.c.name] = Q(pitch);
+  }
+
+  pose.d.spine = Q(lean,twist,tilt);
+  pose.d.head = Q(lean+head,twist*.32,tilt*.37);
+  for (const {arm,s} of limbs) {
+    if (!arm) continue;
+    let u = V(.142*s,-1,-.053), v = V(.03*s,-1,.174+.027*breath);
+    if (walking) {
+      const a = (run?.83:.51)*cos(beat-.33)*s;
+      const bend = run?1.28:.39;
+      const upper = a+(run?.53:.12);
+      u.set(.15*s,-cos(upper),-sin(upper));
+      v.set(-.10*s,-cos(upper-bend),-sin(upper-bend));
+    } else if (action==='wave' && s<0) {
+      u.set(-.79,.12,.45);
+      v.set(.56*sin(t*8.7),1,.29);
+      pose.d.head = Q(0,-.12,.11);
+    } else if (action==='clap') {
+      const chest = joints.spine?.p || V(0,.55,0);
+      const shoulder = arm.a.p.clone().sub(chest).applyQuaternion(pose.d.spine).add(chest);
+      const len = arm.A+arm.B;
+      const opening = .5-.5*cos(t*12.7);
+      const goal = V(chest.x+s*len*(.125+.39*opening),shoulder.y-.09*len,chest.z+.68*len);
+      reach(pose,arm,goal.sub(shoulder),V(s*.58,-1,0));
+      continue;
+    } else if (action==='cheer' || action==='jump') {
+      const k = action==='jump'?flight:1;
+      u.set(s*(.24+.5*k),-1+2*k,.13);
+      v.set(s*.18,-1+2*k,.26);
+    } else if (squat || inSeat) {
+      u.set(.1*s,-1,squat?.78:.15);
+      v.set(-.36*s,squat?-.08:-.54,1);
+    } else if (action==='dance') {
+      u.set(s,.21+.95*dance*s,.21);
+      v.set(.34*s,.45+cos(t*tau)*s,.55);
+    } else if (action==='bow') {
+      u.set(.14*s,-1,-.46*lean);
+      v.set(-.33*s,-1,.137);
+    } else if (action==='sleep') {
+      u.set(.21*s,-1,0);
+      v.set(.04*s,-1,0);
+    }
+    aim(pose,arm,u,v);
+  }
+  return pose;
+}
+
+// Reconstruct body orientation from a lateral axis and projected vertical.
+// A person's left is +X when they face the camera. Infer heading from hips,
+// and express limb directions in that frame so turning around is continuous.
+function frameRotation(across,up) {
+  const front = V().crossVectors(across,up);
+  if (front.lengthSq()<1e-10) return Q();
+  across.normalize();
+  up.crossVectors(front.normalize(),across);
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(across,up,front));
+}
+function inferred(rig,ai,t) {
+  const pose = procedural(rig,'idle',t,0);
+  const points = ai?.landmarks;
+  if (!Array.isArray(points) || points.length!==33 ||
+    !points.every(p=>p && [p.x,p.y,p.z].every(Number.isFinite))) return pose;
+  delete pose.feet;
+  const p = points.map(a=>V(a.x,a.y,a.z));
+  const hips = p[23].clone().lerp(p[24],.5);
+  const heading = p[23].clone().sub(p[24]);
+  heading.y=0;
+  if (heading.lengthSq()<1e-6) return pose;
+  pose.turn = Q(0,Math.atan2(-heading.z,heading.x));
+  const inv = pose.turn.clone().invert();
+  for (const v of p) v.sub(hips).applyQuaternion(inv);
+  const delta = (i,j) => p[j].clone().sub(p[i]);
+  const up = p[11].clone().lerp(p[12],.5);
+  pose.d.spine = frameRotation(delta(12,11),up);
+  const face = delta(8,7);
+  const nose = p[0].clone().sub(p[7].clone().lerp(p[8],.5));
+  const faceUp = V().crossVectors(nose,face);
+  pose.d.head = faceUp.lengthSq()>1e-7 ? frameRotation(face,faceUp) : pose.d.spine;
+  let ground = -Infinity;
+  for (const {arm,leg,s} of rig.limbs) {
+    const j = s===1?0:1;
+    for (const [chain,start] of [[arm,11+j],[leg,23+j]]) {
+      if (!chain) continue;
+      const u = delta(start,start+2), v = delta(start+2,start+4);
+      if (Math.min(u.lengthSq(),v.lengthSq()) > .0001 &&
+        [start,start+2,start+4].every(i=>(points[i].visibility ?? 1)>.12)) {
+        aim(pose,chain,u,v);
+      }
+      if (chain === leg) {
+        const ankleY = leg.a.p.y +
+          leg.A * leg.u.clone().applyQuaternion(pose.d[leg.a.name]).y +
+          leg.B * leg.v.clone().applyQuaternion(pose.d[leg.b.name]).y;
+        ground = Math.max(ground,leg.c.p.y-ankleY);
+        const toes = delta(29+j,31+j);
+        pose.d[leg.c.name] = Q(clamp(Math.atan2(-toes.y,Math.hypot(toes.z,toes.x)),-.38,.85));
+      }
+    }
+  }
+  const r = ai.root;
+  const move = r && [r.x,r.y,r.z].every(Number.isFinite) ? V(r.x,r.y,r.z) : V();
+  // Ground the lowest estimated ankle in ordinary poses. Only positive image
+  // displacement beyond the noise threshold may lift both feet for a jump.
+  if (Number.isFinite(ground)) move.y = ground+clamp(move.y-.045,0,.68);
+  pose.shift = move.add(rig.hip).sub(rig.hip.clone().applyQuaternion(pose.turn));
+  return pose;
+}
+
+function transition(a,b,w) {
+  const d = {};
+  for (const key of Object.keys(b.d)) d[key] = (a.d[key] || Q()).clone().slerp(b.d[key],w);
+  for (const key of Object.keys(a.d)) if (!d[key]) d[key] = a.d[key].clone().slerp(Q(),w);
+  const pose = {shift:a.shift.clone().lerp(b.shift,w),turn:a.turn.clone().slerp(b.turn,w),d};
+  // Interpolate in contact space for sit/stand and crouch. Slerp alone
+  // sinks the foot through the floor as the hip drops.
+  if (a.feet && b.feet) {
+    pose.feet = b.feet.map(({leg,ankle},i) => {
+      const point = a.feet[i].ankle.clone().lerp(ankle,w);
+      reach(pose,leg,point.clone().sub(leg.a.p).sub(pose.shift),V(0,0,1));
+      return {leg,ankle:point};
+    });
+  }
+  return pose;
+}
+
+export function createDriver(actor) {
+  const rig = bind(actor);
+  let last, previous, from, duration, elapsed;
+  return {
+    seatHeight:rig.seatHeight,
+    legs:rig.limbs.filter(l=>l.leg).length,
+    arms:rig.limbs.filter(l=>l.arm).length,
+    reset() {
+      actor.body.position.set(0,0,0);
+      actor.body.quaternion.identity();
+      actor.resetPose?.();
+      last = previous = from = null;
+    },
+    pose({action='idle',time=0,distance=0,dt=0,ai}={}) {
+      // MMD grants/physics modify bone state after our raw pose. Do not feed
+      // their derived rotations back into the following frame.
+      if (actor.mesh) actor.resetPose();
+      if (last!==action) {
+        duration = action==='sleep' || last==='sleep' ? .92 :
+          action==='sit' || last==='sit' ? .6 : action==='jump' ? .09 :
+          action==='walk' || action==='run' ? .16 : .28;
+        from = previous;
+        elapsed = 0;
+        last = action;
+      }
+      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance);
+      elapsed += Math.max(0,dt);
+      if (elapsed>=duration) from=null;
+      previous = from ? transition(from,target,smooth(elapsed/duration)) : target;
+      apply(actor,rig,previous);
+    }
+  };
+}

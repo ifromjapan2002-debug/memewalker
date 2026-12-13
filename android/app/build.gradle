@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application' version '8.11.2'
+}
+
+android {
+    namespace 'com.memewalker.astra'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.memewalker.astra'
+        minSdk 29
+        targetSdk 36
+        versionCode 1
+        versionName '0.2.0'
+    }
+
+    sourceSets {
+        main.assets.srcDir '../../dist'
+        main.res.srcDir layout.buildDirectory.dir('generated/branding')
+    }
+    androidResources {
+        noCompress += ['wasm', 'task']
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.ar:core:1.48.0'
+}
+
+tasks.register('packageIcon', Copy) {
+    from '../../branding/AppIcon.png'
+    into layout.buildDirectory.dir('generated/branding/drawable-nodpi')
+    rename 'AppIcon.png', 'app_icon.png'
+}
+tasks.named('preBuild') {
+    dependsOn 'packageIcon'
+    doLast {
+        if (!file('../../dist/index.html').isFile()) {
+            throw new GradleException('Build the shared renderer first (dist/index.html missing)')
+        }
+    }
+}

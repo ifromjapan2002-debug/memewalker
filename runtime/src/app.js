@@ -1,0 +1,423 @@
+import * as T from 'three'
+import {loadModel} from './assets.js'
+import {createDemo,createDriver} from './motion.js'
+import {openStudio,sampleStudio} from './studio.js'
+import {saveSet,loadSet,forgetSet} from './library.js'
+import {advance,lane,prepare,stride,validFrame} from './stage.js'
+
+const $=id=>document.getElementById(id)
+const on=(id,fn)=>$(id).onclick=fn
+const canvas=$('stage'), hud=$('hud'), sheet=$('sheet')
+const apple=window.webkit?.messageHandlers?.mw, android=window.Android
+const native=!!(apple||android)
+function send(obj){
+  if(apple)apple.postMessage(obj)
+  else if(android)android.postMessage(JSON.stringify(obj))
+}
+let timeout
+function notify(message,ms=3400){
+  clearTimeout(timeout)
+  $('toast').textContent=message
+  $('toast').hidden=false
+  timeout=setTimeout(()=>$('toast').hidden=true,ms)
+}
+const titles={cast:'キャストと素材',layout:'配置とサイズ',moves:'動作とダンス',more:'設定・診断',help:'Meme Walker',article:'アプリ情報',safety:'ゴーグル表示'}
+function show(panel){
+  document.querySelectorAll('#sheet section').forEach(el=>el.hidden=el.id!==panel)
+  $('title').textContent=titles[panel]
+  if(!sheet.open)sheet.showModal()
+  sheet.scrollTop=0
+}
+document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>show(b.dataset.panel))
+document.querySelectorAll('[data-doc]').forEach(b=>b.onclick=()=>{
+  $('text').textContent=MW_DOCS[b.dataset.doc]
+  show('article')
+  $('title').textContent=b.textContent
+})
+on('done',()=>sheet.close())
+on('guide',()=>show('help'))
+on('begin',()=>sheet.close())
+sheet.onclick=e=>{if(e.target===sheet&&e.clientY<sheet.getBoundingClientRect().top)sheet.close()}
+sheet.onclose=()=>{try{localStorage.setItem('mw-help','1')}catch{}}
+try{if(!localStorage.getItem('mw-help')) show('help')}catch{show('help')}
+
+const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
+renderer.autoClear=false
+const scene=new T.Scene(),world=new T.Group(),group=new T.Group()
+const camera=new T.PerspectiveCamera(42,1,.01,150)
+scene.add(world)
+world.add(group)
+scene.add(new T.HemisphereLight(0xfffaff,0xc5def9,1.7))
+const key=new T.DirectionalLight(0xfff5df,1.65)
+key.position.set(1,3,2)
+scene.add(key)
+const ring=new T.Mesh(new T.RingGeometry(.205,.218,48),new T.MeshBasicMaterial({
+  color:0x6ef9d5,side:T.DoubleSide,transparent:true,opacity:.68,depthWrite:false
+}))
+ring.rotation.x=-Math.PI/2
+ring.position.y=.001
+group.add(ring)
+const actions={idle:'待機',wave:'手を振る',bow:'お辞儀',clap:'拍手',cheer:'バンザイ',squat:'しゃがむ',sit:'座る',sleep:'寝る',dance:'ダンス',external:'読込モーション',ai:'生成した動作'}
+let cast=[],action='idle',time=0,playing=true,travel=0,run=false,clip=null
+let frame=null,preview=!native,split=false,busy=false,recording=false
+let height=.25,heading=0,baseYaw=0,seatOffset=0,requestSeat=false,pending=null
+let previous=0,perfStart=0,frames=0,fps=0,elapsed=0,lastFrameAt=0
+const stick={x:0,y:0}
+const specs=()=>cast.map(a=>a.spec)
+const duration=()=>action==='external'?Math.max(0,...cast.map(a=>a.duration||0)):action==='ai'?clip?.duration:0
+function setPlay(state){
+  playing=state
+  $('play').textContent=playing?'一時停止':'再生'
+}
+function change(name){
+  if(name==='external'&&!cast.some(a=>a.spec.motion))return notify('「素材」でモーションを選んでください')
+  if(name==='ai'&&!clip)return notify('先に動画から生成・選択してください')
+  if(name==='external'||action==='external')for(const a of cast)a.driver.reset()
+  time=0
+  action=name
+  setPlay(true)
+  for (const b of $('actions').children)b.classList.toggle('active',b.dataset.action===name)
+  $('now').textContent=actions[name]||({walk:'歩く',run:'走る',jump:'ジャンプ'})[name]
+}
+for(const [id,title] of Object.entries(actions)){
+  const b=document.createElement('button')
+  b.dataset.action=id
+  b.textContent=title
+  b.onclick=()=>{sheet.close();change(id)}
+  $('actions').append(b)
+}
+on('rewind',()=>change(action))
+on('play',()=>{if(!playing&&duration()&&time>=duration())time=0; setPlay(!playing)})
+on('jump',()=>change('jump'))
+on('run',()=>{
+  run=!run
+  $('run').textContent=run?'走る':'歩く'
+  $('run').classList.toggle('active',run)
+})
+function updateStick(e){
+  const r=$('stick').getBoundingClientRect()
+  const x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/2
+  const radius=Math.max(30,Math.hypot(x,y))
+  stick.x=x/radius;stick.y=y/radius
+  $('stick').firstElementChild.style.transform='translate('+stick.x*30+'px,'+stick.y*30+'px)'
+}
+$('stick').onpointerdown=e=>{$('stick').setPointerCapture(e.pointerId);updateStick(e)}
+$('stick').onpointermove=e=>{if($('stick').hasPointerCapture(e.pointerId))updateStick(e)}
+function releaseStick(){stick.x=stick.y=0;$('stick').firstElementChild.style.transform=''}
+$('stick').onlostpointercapture=releaseStick
+window.addEventListener('blur',releaseStick)
+
+function pauseAR(value){
+  send({type:value||preview?'pause':'resume'})
+}
+async function task(fn,studio=false){
+  if(busy)return
+  sheet.close()
+  if(recording)return notify('録画を先に停止してください')
+  busy=true
+  releaseStick()
+  pauseAR(true)
+  $('busy').hidden=studio
+  try{
+    await new Promise(r=>setTimeout(r,60))
+    await fn()
+  }catch(error){
+    console.error(error)
+    notify(error?.message||'読み込めませんでした。前のデータを保持します。',6500)
+  }finally{
+    $('busy').hidden=true
+    busy=false
+    $('count').value=cast.length
+    previous=0
+    pauseAR(false)
+  }
+}
+on('studio',()=>task(async()=>{
+  const result=await openStudio()
+  if(result){clip=result;change('ai');setPreview(true);notify('生成結果を試写中です')}
+},true))
+
+async function buildActor(spec){
+  if(spec.motion&&!spec.model)throw Error('先にMMDまたはVRMモデルを読み込んでください')
+  const actor=spec.model?await loadModel(spec.model):createDemo()
+  try{
+    actor.spec=spec
+    actor.driver=createDriver(actor)
+    if(spec.motion)await actor.setMotion(spec.motion)
+    return actor
+  }catch(e){actor.dispose();throw e}
+}
+async function replace(next){
+  const additions=next.filter((s,i)=>s!==cast[i]?.spec)
+  const staged=additions.length?await prepare(additions,buildActor):[]
+  const updated=next.map((s,i)=>s===cast[i]?.spec?cast[i]:staged.shift())
+  for(const a of cast)if(!updated.includes(a)){group.remove(a.root);a.dispose()}
+  cast=updated
+  for(const a of cast)if(!a.root.parent)group.add(a.root)
+  $('count').value=cast.length
+  const target=$('target').value
+  $('target').replaceChildren(new Option('全員','all'))
+  cast.forEach((a,i)=>$('target').add(new Option((i+1)+'人目',i)))
+  if(+target<cast.length)$('target').value=target
+  $('roster').textContent=cast.map((a,i)=>(i+1)+'  '+(a.spec.model?.name||'標準キャラ')+'   /   '+(a.spec.motion?.name||'—')).join('\n')
+  change(cast.some(a=>a.spec.motion)?'external':'idle')
+  if(next.some(s=>s.model)) notify('準備完了。「設定」で素材の診断を確認できます。')
+}
+for(let i=1;i<=8;i++)$('count').add(new Option(i+'人',i))
+$('count').onchange=()=>task(async()=>{
+  const next=specs().slice(0,+$('count').value)
+  while(next.length<+$('count').value)next.push({...next[0]})
+  await replace(next)
+})
+function applyFiles(kind,files){
+  if(!files.length)return
+  task(async()=>{
+    const target=$('target').value
+    if(files.length!==1&&(target!=='all'||files.length!==cast.length))throw Error('ファイルは1本または全員分を指定してください')
+    const next=specs().map((s,i)=>{
+      if(target!=='all'&&+target!==i)return s
+      const f=files[i]||files[0]
+      return kind==='model'?{model:f}:{...s,motion:f}
+    })
+    await replace(next)
+  })
+}
+for(const kind of ['model','motion']){
+  const input=$(kind+'File')
+  on(kind,()=>{input.value='';input.click()})
+  input.onchange=()=>applyFiles(kind,Array.from(input.files))
+}
+on('demo',()=>applyFiles('model',[null]))
+on('save',()=>task(async()=>{await saveSet(specs());notify('端末に保存しました')}))
+on('load',()=>task(async()=>replace(await loadSet())))
+on('forget',()=>task(async()=>{await forgetSet();notify('保存セットを削除しました')}))
+
+function labels(){
+  height=+$('height').value/100
+  for(const [key,unit] of Object.entries({height:' cm',yaw:'°',lift:' cm',speed:' 倍',gap:' 身長分'}))
+    $(key+'Label').value=$(key).value+unit
+}
+for(const id of ['height','yaw','speed','lift','gap']) $(id).oninput=labels
+document.querySelectorAll('[data-size]').forEach(b=>b.onclick=()=>{$('height').value=b.dataset.size;labels()})
+labels()
+function home(){
+  heading=baseYaw
+  group.position.set(0,0,0)
+  $('yaw').value=0
+  $('lift').value=0
+  travel=0
+  labels()
+}
+on('home',home)
+on('stand',()=>{sheet.close();change('idle')})
+on('seat',()=>{
+  sheet.close()
+  setPreview(false)
+  requestSeat=true
+  notify('座面の中央をタップしてください')
+})
+function setPreview(value){
+  preview=value||!native
+  canvas.classList.toggle('preview',preview)
+  $('preview').textContent=preview?'ARに戻る':'試写'
+  $('reticle').hidden=preview
+  $('place').textContent=preview?'原点':'配置'
+  pauseAR(false)
+}
+function place(x,y){
+  if(preview){home();return}
+  if(frame?.tracking!=='normal')return notify('床や机を映し、追跡が正常になるまでお待ちください')
+  pending={seat:requestSeat,started:performance.now(),prior:frame.anchor}
+  send({type:'place',x,y,estimated:$('estimated').checked})
+}
+on('place',()=>place(.5,.5))
+on('preview',()=>{if(!recording)setPreview(!preview)})
+on('reset',()=>{
+  sheet.close()
+  frame=pending=null
+  baseYaw=seatOffset=0
+  requestSeat=false
+  home()
+  setPreview(false)
+  send({type:'reset'})
+})
+function onFrame(data){
+  if(!validFrame(data))return
+  lastFrameAt=performance.now()
+  frame=data
+  if(pending&&lastFrameAt-pending.started>1800)pending=null
+  if(frame.anchor&&pending&&(!pending.prior||frame.anchor.some((v,i)=>v!==pending.prior[i]))){
+    const inv=new T.Matrix4().fromArray(frame.view).invert().elements
+    baseYaw=Math.atan2(inv[12]-frame.anchor[12],inv[14]-frame.anchor[14])
+    home()
+    seatOffset=pending.seat?height*cast[0].driver.seatHeight:0
+    if(pending.seat)change('sit')
+    else if(requestSeat||action==='sit')change('idle')
+    pending=null
+    requestSeat=false
+  }
+}
+function onEvent(data){
+  if(data.message)notify(data.message)
+  if(data.goggles!=null){split=data.goggles;hud.hidden=split}
+  if(data.recording!=null){
+    recording=data.recording
+    $('video').textContent=recording?'停止':'録画'
+    $('video').classList.toggle('record',recording)
+    hud.hidden=recording
+  }
+}
+window.MW={frame:onFrame,event:onEvent,native,send}
+on('clean',()=>{hud.hidden=true;notify('タップで操作を再表示',1400)})
+on('goggles',()=>show('safety'))
+function goggles(enabled){
+  split=enabled
+  hud.hidden=enabled
+  $('toast').hidden=true
+  send({type:'goggles',enabled})
+}
+on('enter',()=>{
+  sheet.close()
+  if(innerWidth<innerHeight)return notify('端末を横向きにしてください')
+  if(preview&&native||recording)return notify('AR表示で録画を停止してからお試しください')
+  goggles(true)
+})
+canvas.onclick=e=>{
+  if(split){goggles(false);return}
+  if(hud.hidden){hud.hidden=false;return}
+  if(!recording)place(e.clientX/innerWidth,e.clientY/innerHeight)
+}
+on('video',()=>{
+  if(preview)return notify('AR表示に戻ってください')
+  send({type:'video',enabled:!recording})
+})
+on('photo',()=>{
+  if(preview||recording)return notify('AR表示で録画停止中に撮影できます')
+  hud.hidden=$('toast').hidden=true
+  try{
+    draw()
+    send({type:'photo',...(apple?{overlay:canvas.toDataURL('image/png')}:{})})
+  }catch{notify('撮影できませんでした')}
+  setTimeout(()=>hud.hidden=false,600)
+})
+
+let width=0,heightPx=0,dpr=0
+function resize(){
+  const target=$('lite').checked?.8:Math.min(2,devicePixelRatio)
+  if(width===innerWidth&&heightPx===innerHeight&&dpr===target)return
+  width=innerWidth;heightPx=innerHeight;dpr=target
+  renderer.setPixelRatio(dpr)
+  renderer.setSize(width,heightPx,false)
+  camera.aspect=width/heightPx
+}
+function positionCamera(){
+  camera.matrixAutoUpdate=preview
+  world.visible=preview||!!frame?.anchor
+  if(preview){
+    camera.updateProjectionMatrix()
+    const span=($('formation').value==='rows'?Math.ceil(cast.length/2):cast.length)
+    const distance=height*Math.max(2.45,(1.15+(span-1)*+$('gap').value)*1.55/camera.aspect)
+    camera.position.set(0,height*.81,distance)
+    camera.lookAt(0,height*.5,0)
+    world.position.set(0,0,0)
+  }else if(frame){
+    camera.projectionMatrix.fromArray(frame.projection)
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+    camera.matrix.fromArray(frame.view).invert()
+    camera.matrixWorldNeedsUpdate=true
+    if(frame.anchor)world.position.fromArray(frame.anchor,12)
+  }
+  camera.updateMatrixWorld(true)
+}
+function update(dt){
+  const view=camera.matrixWorld.elements
+  const walk=stride(stick.x,stick.y,Math.atan2(view[8],view[10]),run,height,dt)
+  if(walk&&action!=='jump'){
+    const desired=run?'run':'walk'
+    if(action!==desired)change(desired)
+    heading=walk.heading
+    travel+=walk.distance
+    group.position.x+=walk.x
+    group.position.z+=walk.z
+  }else if(action==='walk'||action==='run'||(action==='jump'&&time>=.94))change('idle')
+  if(playing){
+    const state=advance(time,dt,1,duration(),$('loop').checked)
+    time=state.time
+    if(!state.playing)setPlay(false)
+  }
+  group.rotation.y=heading+T.MathUtils.degToRad(+$('yaw').value)
+  group.position.y=+$('lift').value/100-seatOffset
+  ring.scale.setScalar(height)
+  ring.visible=!hud.hidden&&!recording&&seatOffset===0
+  const ai=action==='ai'?sampleStudio(clip,time,$('translate').checked):null
+  const formation=$('formation').value
+  const physics=$('physics').checked
+  for(const [i,a] of cast.entries()){
+    const [x,z]=lane(i,cast.length,formation,+$('gap').value)
+    a.root.scale.setScalar(height)
+    a.root.position.set(x*height,0,z*height)
+    const external=action==='external'&&!!a.spec.motion
+    if(!external)a.driver.pose({action:action==='external'?'idle':action,time,dt,distance:travel,ai})
+    a.update(dt,external?Math.min(time,a.duration):time,formation!=='original',physics,external)
+  }
+}
+function draw(){
+  renderer.clear()
+  if(split){
+    for(let i=0;i<2;i++){
+      renderer.setViewport(i*width/2,0,width/2,heightPx)
+      renderer.render(scene,camera)
+    }
+  }else{
+    renderer.setViewport(0,0,width,heightPx)
+    renderer.render(scene,camera)
+  }
+}
+function diagnostics(now){
+  const tracking=!frame?'準備中':now-lastFrameAt>1800?'追跡中断':frame.tracking==='normal'?'正常':frame.tracking
+  $('tracking').textContent=preview?'試写 · '+cast.length+'人':tracking+' · '+(frame?.anchor?'固定済み':'未配置')
+  $('stats').textContent=[
+    preview?'試写中':frame?.info,
+    fps+' fps  動作 '+(elapsed/frames).toFixed(1)+' ms / フレーム',
+    '描画 '+renderer.info.memory.geometries+' 形状 / '+renderer.info.memory.textures+' 画像',
+    ...cast.map((a,i)=>(i+1)+'  '+(a.report||'標準キャラ')+'  脚 '+a.driver.legs+' / 腕 '+a.driver.arms)
+  ].join('\n')
+}
+function tick(now){
+  requestAnimationFrame(tick)
+  if(busy||document.hidden||!cast.length)return
+  if($('lite').checked&&now-previous<31)return
+  const dt=previous&&playing?Math.min(.1,(now-previous)/1000)*+$('speed').value:0
+  previous=now
+  resize()
+  positionCamera()
+  const t=performance.now()
+  try{update(dt)}catch(error){
+    console.error(error)
+    $('physics').checked=false
+    change('idle')
+    notify('再生を中止しました。'+error.message)
+  }
+  elapsed+=performance.now()-t
+  draw()
+  frames++
+  if(now-perfStart>500){
+    fps=Math.round(1000*frames/(now-perfStart))
+    diagnostics(now)
+    elapsed=frames=0;perfStart=now
+  }
+}
+canvas.addEventListener('webglcontextlost',e=>{
+  e.preventDefault()
+  $('lite').checked=true
+  $('physics').checked=false
+  notify('描画メモリ不足。人数を減らしてください。',7000)
+})
+async function start(){
+  await replace([{}])
+  $('preview').hidden=!native
+  setPreview(!native)
+  send({type:'ready'})
+  requestAnimationFrame(tick)
+}
+start().catch(e=>{notify(e.message,30000);console.error(e)})

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' meme: 'wasm-unsafe-eval' blob:; style-src 'self' meme: 'unsafe-inline'; img-src 'self' meme: blob: data:; media-src blob:; connect-src 'self' meme: blob: data:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<title>Meme Walker</title>
+<link rel="stylesheet" href="app.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<canvas id="stage" aria-label="タップで配置"></canvas>
+<div id="hud">
+<header>
+<div class="badge"><b>MEME <em>WALKER</em></b><div id="tracking">起動中…</div></div>
+<button id="preview">試写</button>
+<button id="clean">UIオフ</button>
+</header>
+<div id="reticle">＋</div>
+<footer>
+<div id="tools">
+<div id="stick" role="application" aria-label="移動スティック"><i></i></div>
+<div class="col"><button id="run">歩く</button><button id="jump">ジャンプ</button></div>
+<div class="col"><button id="photo">写真</button><button id="video">録画</button></div>
+</div>
+<div class="bar">
+<button data-panel="cast">素材</button><button data-panel="moves">動作</button><button id="place" class="primary">配置</button><button data-panel="layout">調整</button><button data-panel="more">設定</button>
+</div>
+</footer>
+</div>
+<div id="toast" role="status" hidden></div>
+<dialog id="sheet">
+<div class="tab"><strong id="title"></strong><button id="done">閉じる ×</button></div>
+<section id="cast">
+<div class="row"><label>人数 <select id="count"></select></label><label>割当 <select id="target"></select></label></div>
+<p id="roster"></p>
+<input type="file" hidden id="modelFile"><input type="file" hidden id="motionFile" multiple>
+<button class="primary" id="model">モデルを選ぶ</button>
+<small>PMX・PMD はテクスチャごと ZIP 推奨。VRM・GLB は単体。利用権のある素材を選んでください。</small>
+<button id="motion">VMD / VRMA を選ぶ</button>
+<small>全員に1本、または人数分を選択順に割り当てます。個別の指定もできます。</small>
+<button id="demo">標準キャラに戻す</button>
+<h3>端末内のセット</h3>
+<div class="row"><button id="save">保存</button><button id="load">復元</button><button id="forget">削除</button></div>
+<small>モデルと外部モーションを1セット保存します。AIの生成結果は「動作」で別途管理します。</small>
+</section>
+<section id="moves">
+<div id="actions"></div>
+<button id="studio" class="primary">動画から動作を生成・管理</button>
+<label><input id="translate" type="checkbox" checked> AI の移動を反映</label>
+<h3 id="now">再生</h3>
+<div class="row"><button id="rewind">先頭へ</button><button id="play">一時停止</button><label><input type="checkbox" id="loop" checked>ループ</label></div>
+<label>速度 <output id="speedLabel"></output><input id="speed" type="range" min="0.25" max="2" step="0.05" value="1"></label>
+</section>
+<section id="layout">
+<label>身長 <output id="heightLabel"></output><input type="range" id="height" min="5" max="1000" value="25"></label>
+<div class="row"><button data-size="25">25 cm</button><button data-size="165">165 cm</button><button data-size="400">4 m</button></div>
+<label>向き <output id="yawLabel"></output><input type="range" id="yaw" min="-180" max="180" value="0"></label>
+<label>隊形 <select id="formation"><option value="line">横一列・中央補正</option><option value="rows">二列・中央補正</option><option value="original">素材本来の位置</option></select></label>
+<label>間隔 <output id="gapLabel"></output><input type="range" id="gap" min="0.35" max="2" step="0.05" value="0.85"></label>
+<h3>椅子・ソファ</h3>
+<small>座面が映るように端末を動かし「座面を指定」後に座面をタップ。床に置いた状態からは「動作 → 座る」で、座る高さを微調整できます。</small>
+<div class="row"><button id="seat">座面を指定</button><button id="stand">立つ</button></div>
+<label>上下調整 <output id="liftLabel"></output><input type="range" id="lift" min="-100" max="150" value="0"></label>
+<button id="home">移動・向き・上下を戻す</button>
+</section>
+<section id="more">
+<label><input id="estimated" type="checkbox"> 推定平面も許可（誤差あり）</label>
+<label><input id="physics" type="checkbox" checked> 髪・衣服の物理</label>
+<label><input id="lite" type="checkbox"> 低負荷描画</label>
+<button id="reset">追跡をリセット</button>
+<button id="goggles">ゴーグル表示</button>
+<pre id="stats"></pre>
+<button id="guide">使い方</button>
+<button data-doc="Privacy">プライバシー</button><button data-doc="Terms">利用条件</button><button data-doc="THIRD_PARTY_NOTICES">ライセンス</button>
+</section>
+<section id="help">
+<h2>まずは、置いてみましょう。</h2>
+<p>明るい場所で床や机にカメラを向け、端末をゆっくり左右に動かします。追跡が正常になったら画面をタップ。もう一度タップすると置き直せます。</p>
+<p>「素材」で自分のモデルやダンスを選び、「試写」で動きを確認。「調整」では身長や向きを変えられます。</p>
+<p>左のスティックで移動。「歩く」を押すと走ります。UIを隠したら画面をタップして戻します。録画中は通知や画面操作の映り込みにご注意ください。</p>
+<small>周囲と足元の安全を確認し、撮影や素材利用の許可を得てください。素材や映像の処理は端末内で行います。</small>
+<button id="begin" class="primary">はじめる</button>
+</section>
+<section id="article"><pre id="text"></pre></section>
+<section id="safety"><p>必ず座って使用し、背面カメラを覆わず端末を横向きにしてください。単眼映像を左右に複製します。立体視ではありません。違和感があれば直ちに中止してください。</p><p>画面をタップして終了します。</p><button id="enter">左右分割を開始</button></section>
+</dialog>
+<div hidden id="busy" role="status">素材を準備中…</div>
+</body></html>

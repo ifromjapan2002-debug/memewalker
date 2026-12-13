@@ -1,0 +1,354 @@
+package com.memewalker.astra;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.util.Linkify;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import com.google.ar.core.ArCoreApk;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class MainActivity extends Activity implements ARCamera.Output {
+    // Only APK assets resolve under this origin. The app has no INTERNET permission.
+    private static final String ORIGIN = "https://appassets.androidplatform.net/";
+    private static final int CAMERA = 10, OPEN = 11, EXPORT = 12;
+    private WebView web;
+    private ARCamera ar;
+    private LocalCapture capture;
+    private boolean resumed, consent, installAsked, installed, permissionAsked, paused;
+    private boolean goggles, ready;
+    private volatile boolean destroyed;
+    private String pendingMessage;
+    private byte[] exportData;
+    private ValueCallback<Uri[]> files;
+    private final AtomicBoolean evaluating = new AtomicBoolean();
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets.consumeSystemWindowInsets();
+        });
+        TextureView video = new TextureView(this);
+        ar = new ARCamera(video, getWindowManager().getDefaultDisplay(), this);
+        root.addView(video);
+        web = new WebView(this);
+        root.addView(web);
+        setContentView(root);
+        capture = new LocalCapture(getWindow(), (message, recording) ->
+                runOnUiThread(() -> event(message, recording, null)));
+        configureWebView();
+        web.loadUrl(ORIGIN + "index.html");
+        disclosure();
+    }
+
+    private void disclosure() {
+        TextView explanation = new TextView(this);
+        int gap = (int) (20 * getResources().getDisplayMetrics().density);
+        explanation.setPadding(gap, gap, gap, 0);
+        explanation.setAutoLinkMask(Linkify.WEB_URLS);
+        explanation.setText("安全な場所で周囲を確認し、立ち止まって使用してください。\n\n" +
+            "このアプリは Google が提供する Google Play 開発者サービス（ARCore）を使用します。" +
+            "AR 機能には Google 利用規約と Google プライバシー ポリシーが適用されます。\n" +
+            "https://policies.google.com/terms\nhttps://policies.google.com/privacy");
+        ScrollView scroller = new ScrollView(this);
+        scroller.addView(explanation);
+        new AlertDialog.Builder(this).setTitle("Meme Walker ・ AR の利用")
+                .setView(scroller).setCancelable(false)
+                .setPositiveButton("ARを使う", (d, i) -> {
+                    consent = true;
+                    syncAR();
+                })
+                .setNegativeButton("試写のみ", (d, i) -> notifyUser("「試写」で確認。ARの利用は追跡リセットから。"))
+                .show();
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void configureWebView() {
+        web.setBackgroundColor(Color.TRANSPARENT);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setSupportZoom(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
+                return true; // Never navigate away with a JavascriptInterface attached.
+            }
+
+            @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest req) {
+                String url = req.getUrl().toString();
+                if (url.startsWith(ORIGIN)) {
+                    String path = url.substring(ORIGIN.length());
+                    if (path.matches("(studio/)?[A-Za-z0-9_.-]+\\.(js|html|css)")) {
+                        String mime = path.endsWith(".html") ? "text/html" :
+                                (path.endsWith(".css") ? "text/css" : "application/javascript");
+                        try {
+                            return new WebResourceResponse(mime, "UTF-8", getAssets().open(path));
+                        } catch (IOException ignored) {}
+                    }
+                }
+                return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                        Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+            }
+
+            @Override public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail detail) {
+                ((ViewGroup) w.getParent()).removeView(w);
+                Toast.makeText(MainActivity.this, "描画を再起動します。軽い素材でお試しください。",
+                        Toast.LENGTH_LONG).show();
+                recreate();
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> callback,
+                                                       FileChooserParams options) {
+                if (files != null) files.onReceiveValue(null);
+                files = callback;
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                        .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                                options.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                try {
+                    startActivityForResult(intent, OPEN);
+                } catch (ActivityNotFoundException error) {
+                    files = null;
+                    callback.onReceiveValue(null);
+                    notifyUser("ファイル選択を開けませんでした。");
+                }
+                return true;
+            }
+        });
+        web.addJavascriptInterface(new Bridge(), "Android");
+    }
+
+    private final class Bridge {
+        @JavascriptInterface public void postMessage(String json) {
+            if (destroyed || json == null || json.length() > 8 * 1024 * 1024) return;
+            try {
+                JSONObject object = new JSONObject(json);
+                runOnUiThread(() -> { if (!destroyed) handle(object); });
+            } catch (JSONException ignored) {}
+        }
+    }
+
+    private void handle(JSONObject message) {
+        boolean enabled = message.optBoolean("enabled");
+        switch (message.optString("type")) {
+            case "ready" -> {
+                ready = true;
+                syncAR();
+                if (pendingMessage != null) event(pendingMessage, null, null);
+                pendingMessage = null;
+            }
+            case "place" -> {
+                float x = (float) message.optDouble("x", 0.5);
+                float y = (float) message.optDouble("y", 0.5);
+                if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
+                    ar.place(x, y, message.optBoolean("estimated"));
+            }
+            case "pause" -> { paused = true; syncAR(); }
+            case "resume" -> { paused = false; syncAR(); }
+            case "reset" -> {
+                if (!consent) { disclosure(); return; }
+                permissionAsked = false;
+                ar.reset();
+                syncAR();
+            }
+            case "goggles" -> toggleGoggles(enabled);
+            case "photo" -> capture.photo(bounds());
+            case "video" -> {
+                if (enabled) capture.start(bounds());
+                else capture.stop();
+            }
+            case "export" -> export(message);
+        }
+    }
+
+    private Rect bounds() {
+        int[] offset = new int[2];
+        web.getLocationInWindow(offset);
+        return new Rect(offset[0], offset[1], offset[0] + web.getWidth(), offset[1] + web.getHeight());
+    }
+
+    private void toggleGoggles(boolean enabled) {
+        goggles = enabled && web.getWidth() > web.getHeight();
+        ar.setGoggles(goggles);
+        event(goggles ? "左右同一映像。座ったまま使用してください。" :
+                (enabled ? "端末を横向きにしてください。" : "通常表示"), null, goggles);
+    }
+
+    private void export(JSONObject message) {
+        if (exportData != null) return;
+        String name = message.optString("name");
+        byte[] bytes;
+        if (message.has("base64")) {
+            name = "motion.vrma";
+            try {
+                bytes = Base64.getDecoder().decode(message.getString("base64"));
+                if (bytes.length < 20 || bytes[0] != 'g' || bytes[1] != 'l' ||
+                        bytes[2] != 'T' || bytes[3] != 'F') throw new IllegalArgumentException();
+            } catch (JSONException | IllegalArgumentException error) {
+                notifyUser("VRMAデータが不正です。");
+                return;
+            }
+        } else {
+            if (!name.matches("[a-zA-Z0-9._-]{1,80}\\.mwpose(\\.json)?")) name = "motion.mwpose";
+            bytes = message.optString("data").getBytes(StandardCharsets.UTF_8);
+        }
+        if (bytes.length == 0) { notifyUser("保存対象がありません。"); return; }
+        exportData = bytes;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/octet-stream")
+                    .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                    .putExtra(Intent.EXTRA_TITLE, name), EXPORT);
+        } catch (ActivityNotFoundException error) {
+            exportData = null;
+            notifyUser("保存先を選択できませんでした。");
+        }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        boolean selected = result == RESULT_OK && data != null;
+        if (code == OPEN && files != null) {
+            ArrayList<Uri> list = new ArrayList<>();
+            if (selected && data.getClipData() != null) {
+                ClipData clip = data.getClipData();
+                for (int i = 0; i < clip.getItemCount(); i++) list.add(clip.getItemAt(i).getUri());
+            } else if (selected) list.add(data.getData());
+            list.removeIf(uri -> uri == null || !"content".equals(uri.getScheme()));
+            files.onReceiveValue(list.isEmpty() ? null : list.toArray(new Uri[0]));
+            files = null;
+        } else if (code == EXPORT && exportData != null) {
+            byte[] bytes = exportData;
+            exportData = null;
+            if (!selected || data.getData() == null || !"content".equals(data.getData().getScheme())) return;
+            Uri destination = data.getData();
+            new Thread(() -> {
+                try (OutputStream stream = getContentResolver().openOutputStream(destination, "wt")) {
+                    if (stream == null) throw new IOException();
+                    stream.write(bytes);
+                } catch (IOException | RuntimeException error) {
+                    notifyUser("動作を書き出せませんでした。");
+                    return;
+                }
+                notifyUser("動作を書き出しました。");
+            }, "MemeWalker-Export").start();
+        }
+    }
+
+    private void syncAR() {
+        if (!resumed || paused || !consent || !ready) {
+            ar.setRunning(false);
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            ar.setRunning(false);
+            if (!permissionAsked) {
+                permissionAsked = true;
+                requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+            }
+            return;
+        }
+        try {
+            if (!installed) {
+                if (ArCoreApk.getInstance().requestInstall(this, !installAsked) ==
+                        ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
+                    installAsked = true;
+                    return;
+                }
+                installed = true;
+            }
+            ar.setRunning(true);
+        } catch (Exception e) {
+            installAsked = false;
+            notifyUser("Google Play 開発者サービス（AR）の対応と更新を確認してください。");
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != CAMERA) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) syncAR();
+        else notifyUser("ARにはカメラ権限が必要です。設定で許可して追跡をリセットしてください。");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        web.onResume();
+        resumed = true;
+        syncAR();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        syncAR();
+        capture.stop();
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        capture.stop();
+        if (config.orientation != Configuration.ORIENTATION_LANDSCAPE && goggles) toggleGoggles(false);
+    }
+
+    @Override protected void onDestroy() {
+        destroyed = true;
+        capture.close();
+        ar.destroy();
+        if (files != null) files.onReceiveValue(null);
+        if (web.getParent() instanceof ViewGroup parent) parent.removeView(web);
+        web.destroy();
+        super.onDestroy();
+    }
+
+    // Never enqueue unbounded frames if the renderer is importing or GPU-bound.
+    @Override public void frame(String json) {
+        if (destroyed || !evaluating.compareAndSet(false, true)) return;
+        runOnUiThread(() -> {
+            if (destroyed || !ready || paused || !resumed) {
+                evaluating.set(false);
+                return;
+            }
+            web.evaluateJavascript("window.MW && window.MW.frame(" + json + ")",
+                    ignored -> evaluating.set(false));
+        });
+    }
+
+    @Override public void notifyUser(String message) {
+        runOnUiThread(() -> event(message, null, null));
+    }
+
+    private void event(String message, Boolean recording, Boolean gogglesOn) {
+        if (destroyed) return;
+        if (!ready) { pendingMessage = message; return; }
+        String json = "{\"message\":" + JSONObject.quote(message)
+                + (recording == null ? "" : ",\"recording\":" + recording)
+                + (gogglesOn == null ? "" : ",\"goggles\":" + gogglesOn) + "}";
+        web.evaluateJavascript("window.MW && window.MW.event(" + json + ")", null);
+    }
+}

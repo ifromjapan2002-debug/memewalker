@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Meme Walker">
+  <defs>
+    <linearGradient id="sky" x1="0.85" y1="0" x2="0.2" y2="1">
+      <stop stop-color="#25379A"/>
+      <stop offset=".63" stop-color="#12194C"/>
+      <stop offset="1" stop-color="#0A1031"/>
+    </linearGradient>
+    <linearGradient id="pin" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#38D3FF"/>
+      <stop offset="1" stop-color="#5EFECB"/>
+    </linearGradient>
+    <linearGradient id="runner" gradientUnits="userSpaceOnUse" x1="350" y1="310" x2="500" y2="780">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#B8F6FF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1024v1024H0z"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="512" cy="792" rx="347" ry="92" stroke="#384BB0" stroke-width="39"/>
+    <path d="M165 792a347 92 0 0 0 694 0" stroke="url(#pin)" stroke-width="39"/>
+    <path d="m564 359 109 114 122-76M485 520 374 662 216 620"
+          stroke="url(#pin)" stroke-width="85"/>
+    <path d="m266 409 113-97 173 38-87 171 152 65 36 188"
+          stroke="url(#runner)" stroke-width="98"/>
+    <path d="M546 361 478 503" stroke="url(#runner)" stroke-width="149"/>
+  </g>
+  <circle cx="637" cy="198" r="90" fill="#FCFFFF"/>
+  <path fill="#FFD65D" d="M250 121q14 75 89 89-75 14-89 89-14-75-89-89 75-14 89-89Z"/>
+</svg>
