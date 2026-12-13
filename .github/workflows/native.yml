@@ -1,0 +1,90 @@
+name: Meme Walker Native
+on:
+  workflow_dispatch:
+  push:
+    branches: [development/astra-native]
+    paths: ['ios/**', 'android/**', 'runtime/**', 'branding/**', '.github/workflows/native.yml', 'docs/**', 'THIRD_PARTY_NOTICES.md']
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  runtime:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm test && npm run build
+        working-directory: runtime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-runtime
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+  ios:
+    needs: runtime
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-runtime
+          path: dist
+      - name: Build unsigned iPhone app for AltStore
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          swiftc Sources/CameraMath.swift Tests/main.swift -o "$RUNNER_TEMP/tests"
+          "$RUNNER_TEMP/tests"
+          command -v xcodegen || brew install xcodegen
+          xcodebuild -version
+          xcodegen generate --spec project.yml
+          xcodebuild -project MemeWalker.xcodeproj -scheme MemeWalker -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          APP=build/Build/Products/Release-iphoneos/MemeWalker.app
+          test -f "$APP/MemeWalker"
+          test -s "$APP/dist/index.html"
+          test -s "$APP/dist/studio/pose.bytes.js"
+          plutil -lint "$APP/Info.plist"
+          mkdir -p package/Payload
+          cp -R "$APP" package/Payload/
+          (cd package && zip -qr ../MemeWalker.ipa Payload)
+          unzip -t MemeWalker.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MemeWalker-iOS
+          path: ios/MemeWalker.ipa
+          if-no-files-found: error
+          retention-days: 7
+  android:
+    needs: runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-runtime
+          path: dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - run: gradle -p android :app:assembleDebug :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MemeWalker-Android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
