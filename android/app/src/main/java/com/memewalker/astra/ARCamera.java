@@ -13,6 +13,8 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
     interface Output {
         void frame(String json);
         void notifyUser(String message);
+        void cameraChanged(boolean selfie, String message);
+        void pose(String base64);
     }
     private final HandlerThread thread = new HandlerThread("MemeWalker-AR");
     private final Handler queue;
@@ -24,7 +26,10 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
     private int width, height, rotation = -1;
     private Session session;
     private Anchor anchor;
+    private final WorldGeometry world = new WorldGeometry();
     private boolean running, requested, goggles;
+    private boolean depth, selfie, switching, pose;
+    private long nextPose, switchStart;
     private float[] tap;
     private boolean estimated;
     private final float[] view = new float[16], projection = new float[16], origin = new float[16];
@@ -82,7 +87,7 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
 
     void setGoggles(boolean enabled) {
         queue.post(() -> {
-            if (goggles != enabled) {
+            if (goggles != enabled && !(enabled && (selfie || switching))) {
                 goggles = enabled;
                 rotation = -1; // refresh ARCore's projection AND camera UVs together
                 tap = null;
@@ -90,8 +95,69 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
         });
     }
 
+    void setDepth(boolean enabled) {
+        queue.post(() -> {
+            if (depth == enabled) return;
+            depth = enabled;
+            if (session == null || selfie) return;
+            // Reconfiguring an existing rear session preserves its anchor and world origin.
+            try {
+                world.configure(session, enabled);
+            } catch (RuntimeException error) {
+                depth = false;
+                try {
+                    world.configure(session, false);
+                    output.notifyUser("深度を変更できません。通常の追跡を続けます。");
+                } catch (RuntimeException failed) {
+                    closeSession();
+                    startIfPossible();
+                    output.notifyUser("追跡を再開しました。再配置してください。");
+                }
+            }
+        });
+    }
+
+    void setPose(boolean enabled) {
+        queue.post(() -> {
+            pose = enabled && selfie && !switching;
+            if (!pose && background != null) background.clearPose();
+        });
+    }
+
+    private CameraConfig frontConfig() {
+        CameraConfigFilter filter = new CameraConfigFilter(session)
+                .setFacingDirection(CameraConfig.FacingDirection.FRONT);
+        var configs = session.getSupportedCameraConfigs(filter);
+        return configs.isEmpty() ? null : configs.get(0);
+    }
+
+    void setSelfie(boolean enabled) {
+        queue.post(() -> {
+            if (!running || switching || goggles || enabled == selfie) {
+                output.cameraChanged(selfie, "カメラを変更できません。通常表示でお試しください。");
+                return;
+            }
+            // Probe before touching anchors. Unsupported devices stay in the current world.
+            try {
+                if (enabled && frontConfig() == null) {
+                    output.cameraChanged(false, "この端末のARCoreは内カメラに非対応です。");
+                    return;
+                }
+            } catch (RuntimeException error) {
+                output.cameraChanged(selfie, "カメラの対応状況を確認できませんでした。");
+                return;
+            }
+            closeSession();
+            switching = true;
+            selfie = enabled;
+            pose = false;
+            startIfPossible();
+        });
+    }
+
     void place(float u, float v, boolean allowEstimate) {
         queue.post(() -> {
+            if (selfie || switching || goggles) return;
             if (!running) { output.notifyUser("ARの開始後に配置してください。"); return; }
             tap = new float[] {u * width, v * height};
             estimated = allowEstimate;
@@ -118,10 +184,16 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
         try {
             if (session == null) {
                 session = new Session(app);
-                Config config = new Config(session)
-                    .setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL)
-                    .setFocusMode(Config.FocusMode.AUTO);
-                session.configure(config);
+                if (selfie) {
+                    CameraConfig camera = frontConfig();
+                    if (camera == null) throw new IllegalStateException("No front camera");
+                    session.setCameraConfig(camera);
+                    session.configure(new Config(session)
+                            .setPlaneFindingMode(Config.PlaneFindingMode.DISABLED)
+                            .setLightEstimationMode(Config.LightEstimationMode.DISABLED));
+                } else {
+                    world.configure(session, depth);
+                }
             }
             session.setCameraTextureName(background.texture);
             session.resume();
@@ -129,16 +201,32 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
             frames = 0;
             rotation = -1;
             last = SystemClock.elapsedRealtime();
+            switchStart = last;
             queue.post(draw);
         } catch (Exception e) {
-            closeSession();
-            output.notifyUser("ARCoreを開始できません。リセットしてください（" +
-                    e.getClass().getSimpleName() + "）。");
+            cameraFailed(e);
+        }
+    }
+
+    private void cameraFailed(Exception e) {
+        closeSession();
+        if (selfie) {
+            selfie = false;
+            pose = false;
+            switching = true;
+            output.notifyUser("内カメラを開始できません。外カメラに戻します。");
+            startIfPossible();
+        } else if (switching) {
+            switching = false;
+            output.cameraChanged(false, "外カメラ停止。追跡をリセットしてください。");
+        } else {
+            output.notifyUser("ARCore停止。リセットで再試行（" + e.getClass().getSimpleName() + "）。");
         }
     }
 
     private void pauseSession() {
         queue.removeCallbacks(draw);
+        if (background != null) background.clearPose();
         tap = null;
         if (running) {
             session.pause();
@@ -168,6 +256,32 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
                 rotation = current;
             }
             Frame frame = session.update();
+            if (frame.getTimestamp() == 0) {
+                if (switching && SystemClock.elapsedRealtime() - switchStart > 4000)
+                    throw new IllegalStateException("No camera image");
+                queue.postDelayed(draw, 16);
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            boolean sample = selfie && pose && now >= nextPose;
+            String jpeg = background.render(frame, width, height, goggles, sample);
+            if (switching) {
+                switching = false;
+                output.cameraChanged(selfie, selfie ? "内カメラ・鏡像表示。空間追跡はオフです。" :
+                        "外カメラに戻りました。再配置してください。");
+            }
+            if (selfie) {
+                if (sample) {
+                    nextPose = now + 140;
+                    if (jpeg != null) output.pose(jpeg);
+                }
+                // A FRONT ARCore session always reports PAUSED. Never expose
+                // its identity pose or run hit tests, anchors or depth reads.
+                output.frame("{\"selfie\":true,\"tracking\":\"selfie\",\"info\":\"内カメラ・鏡像\"," +
+                        "\"depthMode\":\"内カメラ・深度なし\"}");
+                queue.post(draw);
+                return;
+            }
             Camera camera = frame.getCamera();
             boolean tracking = camera.getTrackingState() == TrackingState.TRACKING;
             if (tap != null) {
@@ -175,10 +289,10 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
                 else output.notifyUser("追跡中にもう一度タップしてください。");
                 tap = null;
             }
-            if (frame.getTimestamp() != 0) background.render(frame, width, height, goggles);
             camera.getViewMatrix(view, 0);
             camera.getProjectionMatrix(projection, 0, 0.02f, 150f);
             String location = "null";
+            Float floorY = null;
             String status = tracking ? "normal" : trackingReason(camera.getTrackingFailureReason());
             if (anchor != null) {
                 if (anchor.getTrackingState() == TrackingState.STOPPED) {
@@ -188,6 +302,7 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
                 } else if (tracking && anchor.getTrackingState() == TrackingState.TRACKING) {
                     Pose.makeTranslation(anchor.getPose().getTranslation()).toMatrix(origin, 0);
                     location = Arrays.toString(origin);
+                    floorY = origin[13];
                 } else if (tracking) {
                     status = "配置位置の再認識中";
                 }
@@ -197,11 +312,11 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
                     ",\"projection\":" + Arrays.toString(projection) +
                     ",\"goggles\":" + goggles +
                     ",\"anchor\":" + location + ",\"placement\":" + placement + ",\"tracking\":\"" + status +
-                    "\",\"info\":\"" + info + "\"}");
+                    "\",\"info\":\"" + info + "\"" +
+                    world.fields(session, frame, background.displayUV(), tracking, floorY) + "}");
             queue.post(draw);
         } catch (Exception e) {
-            closeSession();
-            output.notifyUser("AR追跡停止。リセットで再試行（" + e.getClass().getSimpleName() + "）。");
+            cameraFailed(e);
         }
     }
 

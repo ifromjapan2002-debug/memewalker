@@ -29,11 +29,14 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     private LocalCapture capture;
     private boolean resumed, consent, installAsked, installed, permissionAsked, paused;
     private boolean goggles, ready, previewRequested, asking;
+    private boolean selfie, switching, poseEnabled, recording;
+    private int photos;
     private volatile boolean destroyed;
     private String pendingMessage;
     private byte[] exportData;
     private ValueCallback<Uri[]> files;
     private final AtomicBoolean evaluating = new AtomicBoolean();
+    private final AtomicBoolean evaluatingPose = new AtomicBoolean();
     private final android.os.Handler padHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private int padId = -1;
     private float padX, padY;
@@ -110,8 +113,12 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         web = new WebView(this);
         root.addView(web);
         setContentView(root);
-        capture = new LocalCapture(getWindow(), (message, recording) ->
-                runOnUiThread(() -> event(message, recording, null)));
+        capture = new LocalCapture(getWindow(), (message, videoState) ->
+                runOnUiThread(() -> {
+                    if (videoState != null) recording = videoState;
+                    else photos--;
+                    event(message, videoState, null);
+                }));
         configureWebView();
         web.loadUrl(ORIGIN + "index.html");
         disclosure();
@@ -232,6 +239,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
                 pendingMessage = null;
             }
             case "place" -> {
+                if (switching || selfie || goggles) return;
                 float x = (float) message.optDouble("x", 0.5);
                 float y = (float) message.optDouble("y", 0.5);
                 if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
@@ -251,11 +259,40 @@ public final class MainActivity extends Activity implements ARCamera.Output {
                 ar.reset();
                 syncAR();
             }
+            case "depth" -> ar.setDepth(enabled);
+            case "selfie" -> {
+                if (!ready || !resumed || paused || !consent || !installed || goggles ||
+                        switching || recording || photos > 0) {
+                    event("撮影や左右表示を終了し、カメラを起動してから切り替えてください。",
+                            null, null, selfie);
+                    return;
+                }
+                if (enabled == selfie) {
+                    event(selfie ? "内カメラ" : "外カメラ", null, null, selfie);
+                    return;
+                }
+                switching = true;
+                poseEnabled = false;
+                ar.setPose(false);
+                ar.setSelfie(enabled);
+            }
+            case "pose" -> {
+                poseEnabled = enabled && selfie && !switching && resumed && !paused && consent;
+                ar.setPose(poseEnabled);
+            }
             case "goggles" -> toggleGoggles(enabled);
-            case "photo" -> capture.photo(bounds());
+            case "photo" -> {
+                if (switching) { notifyUser("カメラ切り替え中です。"); return; }
+                photos++;
+                capture.photo(bounds());
+            }
             case "video" -> {
-                if (enabled) capture.start(bounds());
-                else capture.stop();
+                if (enabled && switching) {
+                    event("カメラ切り替え中です。", false, null);
+                } else if (enabled) {
+                    recording = true;
+                    capture.start(bounds());
+                } else capture.stop();
             }
             case "export" -> export(message);
         }
@@ -268,6 +305,10 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     }
 
     private void toggleGoggles(boolean enabled) {
+        if (enabled && (selfie || switching)) {
+            event("外カメラでのみ使用できます。", null, false);
+            return;
+        }
         goggles = enabled && resumed && consent && !paused && installed && web.getWidth() > web.getHeight();
         ar.setGoggles(goggles);
         event(goggles ? "左右同一映像。座ったまま使用してください。" :
@@ -279,13 +320,13 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         String name = message.optString("name");
         byte[] bytes;
         if (message.has("base64")) {
-            name = "motion.vrma";
+            name = "avatar.vrm".equals(name) ? "avatar.vrm" : "motion.vrma";
             try {
                 bytes = Base64.getDecoder().decode(message.getString("base64"));
                 if (bytes.length < 20 || bytes[0] != 'g' || bytes[1] != 'l' ||
                         bytes[2] != 'T' || bytes[3] != 'F') throw new IllegalArgumentException();
             } catch (JSONException | IllegalArgumentException error) {
-                notifyUser("VRMAデータが不正です。");
+                notifyUser("VRM・VRMAデータが不正です。");
                 return;
             }
         } else {
@@ -328,10 +369,10 @@ public final class MainActivity extends Activity implements ARCamera.Output {
                     if (stream == null) throw new IOException();
                     stream.write(bytes);
                 } catch (IOException | RuntimeException error) {
-                    notifyUser("動作を書き出せませんでした。");
+                    notifyUser("ファイルを書き出せませんでした。");
                     return;
                 }
-                notifyUser("動作を書き出しました。");
+                notifyUser("ファイルを書き出しました。");
             }, "MemeWalker-Export").start();
         }
     }
@@ -422,16 +463,43 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         });
     }
 
+    @Override public void cameraChanged(boolean front, String message) {
+        runOnUiThread(() -> {
+            if (destroyed) return;
+            switching = false;
+            selfie = front;
+            poseEnabled = false;
+            event(message, null, null, selfie);
+        });
+    }
+
+    @Override public void pose(String base64) {
+        if (destroyed || !evaluatingPose.compareAndSet(false, true)) return;
+        runOnUiThread(() -> {
+            if (destroyed || !ready || !resumed || paused || !selfie || switching || !poseEnabled) {
+                evaluatingPose.set(false);
+                return;
+            }
+            web.evaluateJavascript("window.MW?.pose?.('" + base64 + "')",
+                    ignored -> evaluatingPose.set(false));
+        });
+    }
+
     @Override public void notifyUser(String message) {
         runOnUiThread(() -> event(message, null, null));
     }
 
     private void event(String message, Boolean recording, Boolean gogglesOn) {
+        event(message, recording, gogglesOn, null);
+    }
+
+    private void event(String message, Boolean recording, Boolean gogglesOn, Boolean front) {
         if (destroyed) return;
         if (!ready) { pendingMessage = message; return; }
         String json = "{\"message\":" + JSONObject.quote(message)
                 + (recording == null ? "" : ",\"recording\":" + recording)
-                + (gogglesOn == null ? "" : ",\"goggles\":" + gogglesOn) + "}";
+                + (gogglesOn == null ? "" : ",\"goggles\":" + gogglesOn)
+                + (front == null ? "" : ",\"selfie\":" + front) + "}";
         web.evaluateJavascript("window.MW && window.MW.event(" + json + ")", null);
     }
 }

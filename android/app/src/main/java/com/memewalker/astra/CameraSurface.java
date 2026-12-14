@@ -1,6 +1,9 @@
 package com.memewalker.astra;
 
 import android.graphics.SurfaceTexture;
+import android.graphics.Bitmap;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
 import android.opengl.*;
 import com.google.ar.core.*;
 import java.nio.*;
@@ -14,6 +17,10 @@ final class CameraSurface {
     private EGLContext context = EGL_NO_CONTEXT;
     private EGLSurface surface = EGL_NO_SURFACE;
     private final FloatBuffer quad = buffer(-1,-1, 1,-1, -1,1, 1,1);
+    private final FloatBuffer flipped = buffer(-1,1, 1,1, -1,-1, 1,-1);
+    private Bitmap poseImage;
+    private ByteBuffer pixels;
+    private final ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
     private final FloatBuffer uv = buffer(0,0, 0,0, 0,0, 0,0);
     final int texture;
     private final int program, position, texcoord;
@@ -68,7 +75,9 @@ final class CameraSurface {
         }
     }
 
-    void render(Frame frame, int width, int height, boolean goggles) {
+    FloatBuffer displayUV() { return uv; }
+
+    String render(Frame frame, int width, int height, boolean goggles, boolean samplePose) {
         quad.rewind();
         uv.rewind();
         frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,
@@ -78,8 +87,14 @@ final class CameraSurface {
         glUseProgram(program);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture);
-        glVertexAttribPointer(position, 2, GL_FLOAT, false, 0, quad);
         glVertexAttribPointer(texcoord, 2, GL_FLOAT, false, 0, uv);
+        String sample = null;
+        // Read only the opt-in camera texture, before the WebView composites the avatar.
+        if (samplePose) {
+            try { sample = sampleCamera(width, height); }
+            catch (RuntimeException unavailable) { clearPose(); }
+        }
+        glVertexAttribPointer(position, 2, GL_FLOAT, false, 0, quad);
         int midpoint = goggles ? width / 2 : width;
         glViewport(0, 0, midpoint, height);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -88,6 +103,37 @@ final class CameraSurface {
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
         checked(eglSwapBuffers(display, surface));
+        return sample;
+    }
+
+    private String sampleCamera(int width, int height) {
+        float scale = Math.min(1f, 480f / Math.max(width, height));
+        int w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+        if (poseImage == null || poseImage.getWidth() != w || poseImage.getHeight() != h) {
+            clearPose();
+            pixels = ByteBuffer.allocateDirect(4 * w * h).order(ByteOrder.nativeOrder());
+            poseImage = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        }
+        // ARCore transformCoordinates2d already mirrors FRONT. Flip only the Y
+        // direction because glReadPixels reads from the bottom row upwards.
+        glVertexAttribPointer(position, 2, GL_FLOAT, false, 0, flipped);
+        glViewport(0, 0, w, h);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        pixels.rewind();
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        if (glGetError() != GL_NO_ERROR) return null;
+        pixels.rewind();
+        poseImage.copyPixelsFromBuffer(pixels);
+        jpeg.reset();
+        if (!poseImage.compress(Bitmap.CompressFormat.JPEG, 72, jpeg)) return null;
+        return Base64.getEncoder().encodeToString(jpeg.toByteArray());
+    }
+
+    void clearPose() {
+        if (poseImage != null) poseImage.recycle();
+        poseImage = null;
+        pixels = null;
+        jpeg.reset();
     }
 
     private static void checked(boolean ok) {
@@ -113,6 +159,7 @@ final class CameraSurface {
     }
 
     void release() {
+        clearPose();
         if (display == EGL_NO_DISPLAY) return;
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
