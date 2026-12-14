@@ -26,7 +26,16 @@ async function loadBytes(name) {
   }
 }
 
-async function detector(signal) {
+// Local binary boot uses globals. Serialise startup if a front-camera
+// session is being closed while the video editor starts.
+let startup=Promise.resolve()
+export function detector(signal){
+  const job=startup.then(()=>startDetector(signal))
+  startup=job.then(()=>{},()=>{})
+  return job
+}
+async function startDetector(signal){
+  signal.throwIfAborted()
   const files = await FilesetResolver.forVisionTasks(new URL('./studio',document.baseURI).href)
   const name = files.wasmBinaryPath.split('/').pop().replace('.wasm','')
   const modelAssetBuffer = await loadBytes('pose')
