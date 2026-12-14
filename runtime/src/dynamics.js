@@ -3,6 +3,33 @@ import { MMDPhysics } from 'three/addons/animation/MMDPhysics.js'
 import { MMDAnimationHelper } from 'three/addons/animation/MMDAnimationHelper.js'
 import { ensureAmmo } from './ammo.js'
 
+// A moving AR anchor, a resize, or a relocalization must not be mistaken
+// for the velocity of the hair/cloth tips. Use the normalized body frame
+// so the discontinuity threshold is the same fraction of every actor.
+export function vrmSprings(body, springs) {
+  const previous = new T.Vector3(), orientation = new T.Quaternion()
+  const point = new T.Vector3(), rotation = new T.Quaternion(), scale = new T.Vector3()
+  let height = 0, active = false
+  return (dt, enabled, reset) => {
+    if (!enabled && !active) return
+    body.updateWorldMatrix(true, false)
+    body.matrixWorld.decompose(point, rotation, scale)
+    if (reset || enabled !== active || dt > .12 || Math.abs(scale.y-height) > 1e-6 ||
+        point.distanceToSquared(previous) > (.25*height)**2 || orientation.angleTo(rotation) > .6) {
+      body.updateMatrixWorld(true)
+      springs.reset()
+    }
+    if (enabled && dt > 0) {
+      const delta = Math.min(dt, .05), steps = Math.ceil(delta*60)
+      for (let i = 0; i < steps; i++) springs.update(delta / steps)
+    }
+    previous.copy(point)
+    orientation.copy(rotation)
+    height = scale.y
+    active = enabled
+  }
+}
+
 // Three's MMDPhysics r169 does not expose dispose(). Track the actual C++
 // allocations (including pooled temporaries) for this world only. Do not
 // destroy borrowed pointers from accessor calls.
@@ -58,34 +85,49 @@ export function mmdDynamics(mesh, rest) {
   const helper = new MMDAnimationHelper({ sync: false, pmxAnimation: true })
   helper.add(mesh, { physics: false })
   const { ikSolver, grantSolver } = helper.objects.get(mesh)
-  const ordered = helper._sortBoneDataArray(data.bones.slice())
-  const extra = data.grants.filter(g => g.affectPosition || (g.isLocal && g.affectRotation))
-    .sort((a,b) => a.transformationClass - b.transformationClass || a.index - b.index)
+  // Compile dependencies once. Three r169's PMX helper skips local and
+  // positional grants. A second pass for those would leave a sleeve driven
+  // by a mixed chain one operation behind its parent, including during IK.
+  const ordered = [], visited = new Set()
+  function visit(b) {
+    if (visited.has(b) || !(b.grant || b.ik)) return
+    visited.add(b)
+    if (b.grant) visit(data.bones[b.grant.parentIndex])
+    ordered.push(b)
+  }
+  if (data.format === 'pmx') helper._sortBoneDataArray(data.bones.slice()).forEach(visit)
   const delta = new T.Vector3(), rotation = new T.Quaternion(), source = new T.Quaternion()
   const bones = mesh.skeleton.bones
   function solve(ik) {
-    mesh.updateWorldMatrix(true, true)
     if (data.format === 'pmx') {
-      helper._animatePMXMesh(mesh, ordered, ik ? ikSolver : null, grantSolver)
-      // r169 handles nonlocal rotation grants only. Include the remaining
-      // channels in transform order, using displacement from the bind pose.
-      for (const g of extra) {
-        const dest = bones[g.index], src = bones[g.parentIndex], origin = rest[g.parentIndex]
-        if (g.affectPosition) {
-          delta.copy(src.position).sub(origin.position)
-          if (!g.isLocal) {
-            delta.applyQuaternion(src.parent.getWorldQuaternion(rotation))
-              .applyQuaternion(dest.parent.getWorldQuaternion(rotation).invert())
-          }
-          dest.position.addScaledVector(delta, g.ratio)
+      for (const b of ordered) {
+        const g = b.grant
+        if (g) applyGrant(g)
+        if (ik && b.ik) {
+          mesh.updateWorldMatrix(true, true)
+          ikSolver.updateOne(b.ik)
         }
-        if (g.isLocal && g.affectRotation) {
-          source.copy(origin.quaternion).invert().multiply(src.quaternion)
-          dest.quaternion.multiply(rotation.identity().slerp(source, g.ratio)).normalize()
-        }
-        dest.updateMatrixWorld(true)
       }
-    } else if (ik) ikSolver.update()
+    } else if (ik && data.iks.length) {
+      mesh.updateWorldMatrix(true, true)
+      ikSolver.update()
+    }
+  }
+  function applyGrant(g) {
+    const dest = bones[g.index], src = bones[g.parentIndex], origin = rest[g.parentIndex]
+    if (g.affectPosition) {
+      delta.copy(src.position).sub(origin.position)
+      if (!g.isLocal) {
+        delta.applyQuaternion(src.parent.getWorldQuaternion(rotation))
+          .applyQuaternion(dest.parent.getWorldQuaternion(rotation).invert())
+      }
+      dest.position.addScaledVector(delta, g.ratio)
+    }
+    if (g.affectRotation) {
+      const q = g.isLocal ? source.copy(origin.quaternion).invert().multiply(src.quaternion) : src.quaternion
+      grantSolver.addGrantRotation(dest, q, g.ratio)
+      dest.quaternion.normalize()
+    }
   }
 
   let world, loading = false, error = '', disposed = false, active = false
@@ -121,9 +163,10 @@ export function mmdDynamics(mesh, rest) {
   let steps = 0, ms = 0, debt = 0, scale = 0
   const position = new T.Vector3(), origin = new T.Vector3(), size = new T.Vector3()
   const orientation = new T.Quaternion(), lastRotation = new T.Quaternion(), lastPosition = new T.Vector3()
+  const localPosition = new T.Vector3(), localRotation = new T.Quaternion(), localScale = new T.Vector3()
   function advance(dt, reset) {
     const start = performance.now()
-    mesh.updateWorldMatrix(true, true)
+    mesh.updateWorldMatrix(true, false)
     mesh.matrixWorld.decompose(position, orientation, size)
     if (reset || !active || dt > 0.12 || Math.abs(size.y - scale) > 1e-6 ||
        position.distanceTo(lastPosition) > scale * 4 || orientation.angleTo(lastRotation) > 0.6) {
@@ -137,10 +180,14 @@ export function mmdDynamics(mesh, rest) {
     // Simulate in authoring units relative to a nearby origin. This retains
     // inertia when walking or turning without scaling collider geometry.
     const parent = mesh.parent
+    localPosition.copy(mesh.position)
+    localRotation.copy(mesh.quaternion)
+    localScale.copy(mesh.scale)
     try {
       mesh.parent = null
       mesh.position.copy(position).sub(origin).divideScalar(scale)
       mesh.quaternion.copy(orientation)
+      mesh.scale.setScalar(1)
       mesh.updateMatrixWorld(true)
       world.withOwner(() => {
         if (reset) world.reset()
@@ -159,8 +206,9 @@ export function mmdDynamics(mesh, rest) {
       }
     } finally {
       mesh.parent = parent
-      mesh.position.set(0, 0, 0)
-      mesh.quaternion.identity()
+      mesh.position.copy(localPosition)
+      mesh.quaternion.copy(localRotation)
+      mesh.scale.copy(localScale)
       mesh.updateMatrixWorld(true)
     }
     ms = performance.now() - start

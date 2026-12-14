@@ -17,7 +17,8 @@ const aliases = {
 const segments = {
   Shoulder:['shoulder','clavicle','肩'],UpperArm:['upperarm','arm','腕'],LowerArm:['lowerarm','forearm','elbow','ひじ','肘'],
   Hand:['hand','wrist','手首','手腕'],UpperLeg:['upperleg','upleg','thigh','足','脚','大腿'],
-  LowerLeg:['lowerleg','knee','shin','leg','ひざ','膝','小腿'],Foot:['foot','ankle','足首']
+  LowerLeg:['lowerleg','knee','shin','leg','ひざ','膝','小腿'],Foot:['foot','ankle','足首'],
+  Eye:['eye','目']
 };
 for (const [name,,jp] of sides) {
   for (const [suffix,labels] of Object.entries(segments)) {
@@ -140,14 +141,18 @@ function strideTarget(phase,stride,running) {
   };
 }
 
-function procedural(rig,action,t,distance,seat,style=0,human=false,gaze=null) {
+function strideLength(rig,run,human) {
+  return Math.min(run?1.1:human?.66:.79,(run?2.45:human?1.42:1.74)*rig.length);
+}
+
+function procedural(rig,action,t,distance,seat,style=0,human=false) {
   const pose = {shift:V(),turn:Q(),d:{}};
   const {hip,limbs,length:L,sitY,joints} = rig;
   const run = action==='run', walking = run || action==='walk';
-  const stride = Math.min(run?1.1:human?.66:.79,(run?2.45:human?1.42:1.74)*L);
+  const stride = strideLength(rig,run,human);
   const phase = ((distance/stride+(run ? .195 : .30))%1+1)%1;
   const beat = tau*phase;
-  const breath = sin(t*2.1);
+  const breath = sin(t*1.55+style*.61);
   const shift = pose.shift;
   let lean = .018, twist = .012*breath, tilt = 0;
   let head = -.012*breath;
@@ -184,7 +189,12 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,gaze=null) {
     // Seat plane, expressed above the floor in standing-height units.
     // Preserve pelvic contact even for a child-sized actor on a high sofa.
     shift.y = (seat > 0 ? seat + .096*L : sitY)-hip.y;
-    lean = .057;
+    // Shift the upper torso over the pelvis without moving either contact.
+    const weight = sin(.57*t+style);
+    lean = .057+.014*breath;
+    twist = .04*weight;
+    tilt = -.023*weight;
+    head = -.025-.01*breath;
   } else if (squat) {
     shift.y = -.42*L;
     shift.z = -.26*L;
@@ -245,12 +255,6 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,gaze=null) {
 
   pose.d.spine = Q(lean,twist,tilt);
   pose.d.head = Q(lean+head,twist*.32,tilt*.37);
-  if(gaze&&joints.head){
-    const v=gaze.clone().sub(joints.head.p).sub(shift);
-    const yaw=clamp(Math.atan2(v.x,v.z),-.65,.65);
-    const pitch=clamp(-Math.atan2(v.y,Math.hypot(v.x,v.z)),-.38,.38);
-    pose.d.head.slerp(Q(pitch,yaw,tilt*.25),.85);
-  }
   for (const {arm,s} of limbs) {
     if (!arm) continue;
     let u = V(.142*s,-1,-.053), v = V(.03*s,-1,.174+.027*breath);
@@ -290,8 +294,8 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,gaze=null) {
       u.set(s*(.24+.5*k),-1+2*k,.13);
       v.set(s*.18,-1+2*k,.26);
     } else if (squat || inSeat) {
-      u.set(.1*s,-1,squat?.78:.15);
-      v.set(-.36*s,squat?-.08:-.54,1);
+      u.set(.1*s,-1,squat?.78:.15+.024*breath);
+      v.set(-.36*s,squat?-.08:-.54-.02*breath,1);
     } else if (action==='dance') {
       u.set(s,.21+.95*dance*s,.21);
       v.set(.34*s,.45+cos(t*tau)*s,.55);
@@ -367,7 +371,7 @@ function inferred(rig,ai,t) {
   return pose;
 }
 
-function transition(a,b,w) {
+function transition(a,b,w,travel=0) {
   const d = {};
   for (const key of Object.keys(b.d)) d[key] = (a.d[key] || Q()).clone().slerp(b.d[key],w);
   for (const key of Object.keys(a.d)) if (!d[key]) d[key] = a.d[key].clone().slerp(Q(),w);
@@ -376,18 +380,87 @@ function transition(a,b,w) {
   // sinks the foot through the floor as the hip drops.
   if (a.feet && b.feet) {
     pose.feet = b.feet.map(({leg,ankle},i) => {
-      const point = a.feet[i].ankle.clone().lerp(ankle,w);
-      reach(pose,leg,point.clone().sub(leg.a.p).sub(pose.shift),V(0,0,1));
+      // While starting to walk, the source foot stays on the ground in world
+      // space. The anchor has already moved forward by "travel" heights.
+      const point = a.feet[i].ankle.clone();
+      point.z -= travel;
+      point.lerp(ankle,w);
+      // Lerp of the pelvis may exceed leg reach during the first run step.
+      // Lower it once for both feet before solving either chain.
+      const dx = point.x-leg.a.p.x-pose.shift.x, dz = point.z-leg.a.p.z-pose.shift.z;
+      const reachY = sqrt(Math.max(0,(leg.A+leg.B)**2-dx*dx-dz*dz));
+      pose.shift.y = Math.min(pose.shift.y,point.y-leg.a.p.y+reachY);
       return {leg,ankle:point};
     });
+    for (const {leg,ankle} of pose.feet) {
+      reach(pose,leg,ankle.clone().sub(leg.a.p).sub(pose.shift),V(0,0,1));
+    }
   }
   return pose;
 }
 
+// Limit the layer to procedural poses. During imported dances the file owns
+// the eye channels. Models without either eyelids or eyes can still turn.
+function expressionLayer(actor,rig) {
+  const expressions = actor.vrm?.expressionManager;
+  const mesh = actor.mesh || (actor.kind==='demo' ? actor.body.children[0] : null);
+  const findMorph = names => names.map(n=>mesh?.morphTargetDictionary?.[n])
+    .find(i=>Number.isInteger(i) && i>=0 && i<mesh.morphTargetInfluences?.length);
+  const index = findMorph(['まばたき','瞬き','blink','Blink']);
+  const smile = findMorph(['笑い','笑顔','にこり','happy','smile']);
+  const blinkChannels = expressions?.getExpression?.('blink') ? ['blink'] : ['blinkLeft','blinkRight'];
+  function setFace(w,happy) {
+    if (expressions) for (const name of blinkChannels) expressions.setValue(name,w);
+    expressions?.setValue('happy',happy);
+    if (index!==undefined) mesh.morphTargetInfluences[index]=w;
+    if (smile!==undefined) mesh.morphTargetInfluences[smile]=happy*(1-w);
+  }
+  const {head,leftEye,rightEye} = rig.joints;
+  let yaw=0, pitch=0, closed=0, clock=0, joy=0;
+  return {
+    reset() { yaw=pitch=clock=closed=joy=0; setFace(0,0); },
+    update(pose,gaze,action,dt,style,expression) {
+      clock += dt;
+      // Different intervals for each role, including across action changes.
+      const phase = (clock+style*1.37)%10.9;
+      const t = phase < 4 ? phase-2 : phase < 8 ? phase-5.9 : phase-9.1;
+      closed += ((action==='sleep'?1:0)-closed)*(1-Math.exp(-dt*8));
+      joy += ((expression==='happy'?.9:0)-joy)*(1-Math.exp(-dt*6));
+      // Return exact zeros so idle MMD meshes can skip CPU morph uploads.
+      setFace(Math.max(closed<.001 ? 0 : closed,smooth(t/.063)*(1-smooth((t-.094)/.11))),joy<.001 ? 0 : joy);
+      if (!head || !pose.d.head) return;
+      let y=0, p=0;
+      if (gaze && Number.isFinite(gaze.lengthSq()) && action!=='sleep' && action!=='ai') {
+        const v=gaze.clone().sub(head.p).sub(pose.shift);
+        const angle=Math.atan2(v.x,v.z);
+        // Fade behind the actor instead of snapping at the -π / +π seam.
+        const weight=smooth((2.6-Math.abs(angle))/.85)*smooth(v.length()/.12);
+        y=weight*clamp(angle,-.82,.82);
+        p=weight*clamp(-Math.atan2(v.y,Math.hypot(v.x,v.z)),-.48,.48);
+      }
+      const k=1-Math.exp(-dt*8);
+      yaw += (y-yaw)*k;
+      pitch += (p-pitch)*k;
+      if (Math.abs(yaw)+Math.abs(pitch)<1e-5) return;
+      const eyes=leftEye||rightEye;
+      const turn=eyes?.77:.85;
+      pose.d.head.premultiply(Q(pitch*turn,yaw*turn));
+      if (eyes) {
+        const eye=pose.d.head.clone().multiply(Q(pitch*.23,yaw*.23));
+        if (leftEye) pose.d.leftEye=eye;
+        if (rightEye) pose.d.rightEye=eye;
+      }
+    }
+  };
+}
+
 export function createDriver(actor) {
   const rig = bind(actor);
-  let last, previous, from, duration, elapsed;
+  const face = expressionLayer(actor,rig);
+  const human = actor.kind!=='demo';
+  let last, previous, from, duration, elapsed, previousDistance, origin=0, start;
   return {
+    rig,
     seatHeight:rig.seatHeight,
     legs:rig.limbs.filter(l=>l.leg).length,
     arms:rig.limbs.filter(l=>l.arm).length,
@@ -395,24 +468,38 @@ export function createDriver(actor) {
       actor.body.position.set(0,0,0);
       actor.body.quaternion.identity();
       actor.resetPose?.();
+      face.reset();
+      origin=0;
+      previousDistance=undefined;
       last = previous = from = null;
     },
-    pose({action='idle',time=0,distance=0,dt=0,ai,seat,style=0,gaze}={}) {
+    pose({action='idle',time=0,distance=0,dt=0,ai,seat,style=0,gaze,expression}={}) {
       // MMD grants/physics modify bone state after our raw pose. Do not feed
       // their derived rotations back into the following frame.
       if (actor.mesh) actor.resetPose();
+      const moving=action==='walk'||action==='run';
       if (last!==action) {
         duration = action==='sleep' || last==='sleep' ? .92 :
           action==='sit' || last==='sit' ? .6 : action==='jump' ? .09 :
           action==='walk' || action==='run' ? .16 : .28;
         from = previous;
         elapsed = 0;
+        start = previousDistance ?? 0;
+        if (moving) {
+          // Preserve the support side on a walk/run change. Restart from
+          // double neutral after stopping, even when travel is cumulative.
+          const before = last==='walk'||last==='run';
+          const cycles = before ? (start-origin)/strideLength(rig,last==='run',human) : 0;
+          origin = start - cycles*strideLength(rig,action==='run',human);
+        }
         last = action;
       }
-      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance,seat,style,actor.kind!=='demo',gaze);
+      previousDistance=distance;
+      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance-origin,seat,style,human);
+      face.update(target,gaze,action,Math.max(0,dt),style,expression);
       elapsed += Math.max(0,dt);
       if (elapsed>=duration) from=null;
-      previous = from ? transition(from,target,smooth(elapsed/duration)) : target;
+      previous = from ? transition(from,target,smooth(elapsed/duration),moving ? distance-start : 0) : target;
       apply(actor,rig,previous);
     }
   };

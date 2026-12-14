@@ -3,7 +3,7 @@ import { MMDLoader } from 'three/addons/loaders/MMDLoader.js'
 import { createVRMAnimationClip } from '@pixiv/three-vrm-animation'
 import { members, extension } from './archive.js'
 import { glb, mmd, release } from './model.js'
-import { mmdDynamics } from './dynamics.js'
+import { mmdDynamics, vrmSprings } from './dynamics.js'
 import { vmdToVRM, vrmaToMMD } from './retarget.js'
 
 const parentNames = ['全ての親','すべての親','全親','master','root','全身親','全身','センター','center','hips','pelvis']
@@ -22,7 +22,9 @@ export function vmdClip(bytes, mesh, rest) {
   if (expressions > 100000 || camera + 4 > bytes.length || view.getUint32(camera,true) > 50000)
     throw Error('VMD の表情・カメラキー数が不正です')
   const loader = new MMDLoader()
-  const data = loader._getParser().parseVmd(bytes.buffer, true)
+  const source = bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer
+    : bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)
+  const data = loader._getParser().parseVmd(source, true)
   const dict = new Map()
   const bones = mesh.skeleton.bones.map((b,i) => {
     dict.set(key(b.name),b.name)
@@ -30,7 +32,9 @@ export function vmdClip(bytes, mesh, rest) {
   })
   const animated = new Set()
   data.motions = data.motions.filter(track => {
-    const name = dict.get(key(track.boneName))
+    const normalized = key(track.boneName)
+    const name = dict.get(normalized) || dict.get(normalized.replace(/膝|ひざ|肘|ひじ/g,
+      s=>({膝:'ひざ',ひざ:'膝',肘:'ひじ',ひじ:'肘'})[s]))
     if (!name || name in Object.prototype || /[[\]]/.test(name)) return false
     track.boneName = name
     animated.add(name)
@@ -95,7 +99,8 @@ async function motion(file, model, rest, actor) {
 function sampler(clip, scene) {
   if (!clip?.tracks.length || !Number.isFinite(clip.duration) || clip.duration < 0) throw Error('動作トラックがありません')
   const tracks = clip.tracks.map(track => {
-    if (!track.validate() || !track.values.every(Number.isFinite)) throw Error('モーションの数値が不正です')
+    if (!track.validate() || !track.values.every(Number.isFinite) ||
+        !track.times.every(Number.isFinite)) throw Error('モーションの数値が不正です')
     const binding = new T.PropertyBinding(scene, track.name)
     return { binding, interpolant: track.createInterpolant() }
   })
@@ -126,7 +131,8 @@ function actorFor(model) {
   const hips = vrm?.humanoid.getNormalizedBoneNode('hips')
   const hipRest = hips?.position.clone()
   const springs = vrm?.springBoneManager
-  let action, lastTime = 0, lastMode, lastCenter, springOn = false, lastScale = 0, detached = false
+  const updateSprings = springs?.joints.size ? vrmSprings(body, springs) : null
+  let action, lastTime = 0, lastMode, lastCenter, springOn = false, detached = false
   function resetPose() {
     targets.forEach((b,i) => {
       b.position.copy(rest[i].position)
@@ -197,19 +203,8 @@ function actorFor(model) {
         // physics doesn't disable humanoid, gaze or expression updates.
         vrm.springBoneManager = null
         try { vrm.update(dt) } finally { vrm.springBoneManager = springs }
-        if (springs) {
-          const scale = scene.getWorldScale(c).y
-          if (reset || physics !== springOn || Math.abs(lastScale - scale) > 1e-6) {
-            scene.updateWorldMatrix(true,true)
-            springs.reset()
-          }
-          if (physics && dt > 0) {
-            const delta = Math.min(dt, 0.05), steps = Math.ceil(delta * 60)
-            for (let i = 0; i < steps; i++) springs.update(delta / steps)
-          }
-          springOn = physics
-          lastScale = scale
-        }
+        updateSprings?.(dt,physics,reset)
+        springOn = !!(updateSprings && physics)
       }
     },
     dispose() {

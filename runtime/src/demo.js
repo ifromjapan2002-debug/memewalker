@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 export function createDemo() {
   const root = new T.Group(), body = new T.Group();
-  const bones = [], pieces = [];
+  const bones = [], pieces = [], eyes = new Set();
   const shell = 0xf6f2e3, dark = 0x1e3046, sea = 0x11acaa, amber = 0xff722d;
   const box = (x,y,z,r) => new RoundedBoxGeometry(x,y,z,1,r);
   const ball = (x,y=x,z=x) => new T.SphereGeometry(1,12,8).scale(x,y,z);
@@ -52,6 +52,7 @@ export function createDemo() {
   part(head,box(.239,.13,.095,.047),dark,0,.115,.068);
   for (const s of [1,-1]) {
     part(head,box(.026,.052,.009,.004),0x88fff1,.05*s,.113,.117);
+    eyes.add(pieces.at(-1));
     part(head,ball(.025,.056,.05),sea,.14*s,.116);
     part(head,ball(.015,.027,.024),amber,.155*s,.116);
     const side = s > 0 ? 'left' : 'right';
@@ -75,7 +76,30 @@ export function createDemo() {
     part(foot,box(.103,.083,.165,.035),sea,0,-.007,.029);
     part(foot,box(.105,.024,.17,.012),dark,0,-.042,.029);
   }
-  const mesh = new T.SkinnedMesh(mergeGeometries(pieces),new T.MeshStandardMaterial({
+  const geometry = mergeGeometries(pieces);
+  // Relative morphs close or arch the luminous eye strips, preserving the
+  // single material and skin. Coordinates here are in the common bind pose.
+  const blink = new T.BufferAttribute(new Float32Array(geometry.attributes.position.count*3),3);
+  blink.name = 'blink';
+  const happy = blink.clone();
+  happy.name = 'happy';
+  const line = head.matrixWorld.elements[13]+.113;
+  let offset = 0;
+  for (const part of pieces) {
+    const positions = part.attributes.position;
+    if (eyes.has(part)) {
+      for (let i=0;i<positions.count;i++) {
+        const y = line-positions.getY(i);
+        const x = (Math.abs(positions.getX(i))-.05)/.013;
+        blink.setY(offset+i,.91*y);
+        happy.setY(offset+i,.78*y+.009-.016*x*x);
+      }
+    }
+    offset += positions.count;
+  }
+  geometry.morphTargetsRelative = true;
+  geometry.morphAttributes.position = [blink,happy];
+  const mesh = new T.SkinnedMesh(geometry,new T.MeshStandardMaterial({
     vertexColors:true,roughness:.68,metalness:.08
   }));
   pieces.forEach(g => g.dispose());
@@ -87,7 +111,7 @@ export function createDemo() {
   root.add(body);
   return {
     root,body,kind:'demo',
-    resetPose() { mesh.skeleton.pose(); },
+    resetPose() { mesh.skeleton.pose(); mesh.morphTargetInfluences.fill(0); },
     update() { body.updateMatrixWorld(true); },
     dispose() {
       mesh.skeleton.dispose();
