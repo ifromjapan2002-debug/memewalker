@@ -1,5 +1,7 @@
 # Meme Walker 0.2.0 開発版
 
+[ソースコード・素材の権利 / Source and asset rights](COPYRIGHT.md)
+
 iPhone は ARKit、Android は ARCore でカメラと空間を追跡します。モデル、モーション、動画解析の処理は端末内で行います。スマートフォンでの実機検証前です。最初に [進捗と既知の制約](STATUS.md) と [試験結果](TEST_REPORT.md) を確認してください。
 
 ## Windows と iPhone で試す
