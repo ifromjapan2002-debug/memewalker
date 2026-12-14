@@ -33,17 +33,28 @@
 <dialog id="sheet">
 <div class="tab"><strong id="title"></strong><button id="done">閉じる ×</button></div>
 <section id="cast">
-<div class="row"><label>人数 <select id="count"></select></label><label>割当 <select id="target"></select></label></div>
-<p id="roster"></p>
-<input type="file" hidden id="modelFile"><input type="file" hidden id="motionFile" multiple>
-<button class="primary" id="model">モデルを選ぶ</button>
+<label>人数 <select id="count"></select></label>
+<small>各キャラクターに別々のモデルと振付を設定できます。追加した人の振付は未設定です。</small>
+<p id="roster" hidden></p>
+<div id="roleList"></div>
+<input type="file" hidden id="modelFile" multiple><input type="file" hidden id="motionFile" multiple>
 <small>PMX・PMD はテクスチャごと ZIP 推奨。VRM・GLB は単体。利用権のある素材を選んでください。</small>
+<details><summary>一括操作</summary><div class="batchRoles">
+<label>割当 <select id="target"></select></label>
+<button id="model">モデルを選ぶ</button>
 <button id="motion">VMD / VRMA を選ぶ</button>
-<small>全員に1本、または人数分を選択順に割り当てます。個別の指定もできます。</small>
+<small>1本を全員へ、または人数分を選択順で割り当てます。複数の振付入りZIPは割り当て画面で選べます。</small>
 <div class="row"><button id="detach">動作を外す</button><button id="demo">標準キャラに戻す</button></div>
+</div></details>
 <h3>端末内のセット</h3>
 <div class="row"><button id="save">保存</button><button id="load">復元</button><button id="forget">削除</button></div>
 <small>モデルと外部モーションを1セット保存します。AIの生成結果は「動作」で別途管理します。</small>
+</section>
+<section id="motionRoles">
+<p>ZIP内の振付を各キャラクターに指定してください。既存の振付は「変更しない」で保持されます。</p>
+<div id="archiveRoles"></div>
+<button id="applyArchive" class="primary">指定した振付を適用</button>
+<button id="cancelArchive">戻る</button>
 </section>
 <section id="moves">
 <div id="actions"></div>

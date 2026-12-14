@@ -5,6 +5,7 @@ import {createDemo,createDriver} from './motion.js'
 import {openStudio,sampleStudio} from './studio.js'
 import {saveSet,loadSet,forgetSet} from './library.js'
 import {advance,lane,prepare,stride,validFrame} from './stage.js'
+import {members,extension} from './archive.js'
 
 const $=id=>document.getElementById(id)
 const on=(id,fn)=>$(id).onclick=fn
@@ -15,14 +16,14 @@ function send(obj){
   if(apple)apple.postMessage(obj)
   else if(android)android.postMessage(JSON.stringify(obj))
 }
-let timeout
+let timeout,archiveChoice=null
 function notify(message,ms=3400){
   clearTimeout(timeout)
   $('toast').textContent=message
   $('toast').hidden=false
   timeout=setTimeout(()=>$('toast').hidden=true,ms)
 }
-const titles={consent:'画面を録画',cast:'キャストと素材',layout:'配置とサイズ',moves:'動作とダンス',more:'設定・診断',help:'Meme Walker',article:'アプリ情報',safety:'ゴーグル表示'}
+const titles={consent:'画面を録画',cast:'キャストと素材',layout:'配置とサイズ',moves:'動作とダンス',more:'設定・診断',help:'Meme Walker',article:'アプリ情報',safety:'ゴーグル表示',motionRoles:'振付の割り当て'}
 function show(panel){
   document.querySelectorAll('#sheet section').forEach(el=>el.hidden=el.id!==panel)
   $('title').textContent=titles[panel]
@@ -39,7 +40,7 @@ on('done',()=>sheet.close())
 on('guide',()=>show('help'))
 on('begin',()=>sheet.close())
 sheet.onclick=e=>{if(e.target===sheet&&e.clientY<sheet.getBoundingClientRect().top)sheet.close()}
-sheet.onclose=()=>{try{localStorage.setItem('mw-help','1')}catch{}}
+sheet.onclose=()=>{if(!sheet.open)archiveChoice=null;try{localStorage.setItem('mw-help','1')}catch{}}
 try{if(!localStorage.getItem('mw-help')) show('help')}catch{show('help')}
 
 const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
@@ -184,55 +185,144 @@ function refreshCast(){
   cast.forEach((a,i)=>$('target').add(new Option((i+1)+'人目',i)))
   $('target').value=/^[0-7]$/.test(target)&&+target<cast.length?target:'all'
   $('roster').textContent=cast.map((a,i)=>(i+1)+'  '+(a.spec.model?.name||'標準キャラ')+'   /   '+(a.spec.motion?.name||'—')).join('\n')
+  renderRoles()
   change(cast.some(a=>a.spec.motion)?'external':'idle')
   if(cast.some(a=>a.spec.model)) notify('準備完了。「設定」で素材の診断を確認できます。')
 }
 for(let i=1;i<=8;i++)$('count').add(new Option(i+'人',i))
 $('count').onchange=()=>task(async()=>{
   const next=specs().slice(0,+$('count').value)
-  while(next.length<+$('count').value)next.push({...next[0]})
+  while(next.length<+$('count').value)next.push({model:next[0]?.model})
   await replace(next)
 })
-function applyFiles(kind,files){
+let pickTarget=null
+function pick(kind,target){
+  if(busy||recording)return notify('準備中または録画中です')
+  pickTarget={kind,target:String(target)}
+  $('target').value=String(target)
+  const input=$(kind+'File')
+  input.multiple=target==='all'
+  input.value=''
+  input.click()
+}
+function renderRoles(){
+  $('roleList').replaceChildren()
+  cast.forEach((a,i)=>{
+    const role=document.createElement('div')
+    role.className='castRole'
+    const title=document.createElement('h3')
+    title.textContent=(i+1)+'人目'
+    role.append(title)
+    for(const [kind,label] of [['model','モデル'],['motion','振付']]){
+      const line=document.createElement('div')
+      line.className='roleLine'
+      const name=document.createElement('span')
+      name.textContent=label+'：'+(a.spec[kind]?.name||(kind==='model'?'標準キャラ':'未設定'))
+      const b=document.createElement('button')
+      b.type='button'
+      b.id='role-'+kind+'-'+i
+      b.textContent=label+'を選ぶ'
+      b.onclick=()=>pick(kind,String(i))
+      line.append(name,b)
+      role.append(line)
+    }
+    const clear=document.createElement('button')
+    clear.type='button'
+    clear.id='role-clear-'+i
+    clear.textContent='この人の振付を外す'
+    clear.disabled=!a.spec.motion
+    clear.onclick=()=>detach(String(i))
+    role.append(clear)
+    $('roleList').append(role)
+  })
+}
+async function commitMotions(next){
+  const commits=[]
+  for(const [i,spec] of next.entries()){
+    const actor=cast[i]
+    if(actor.spec===spec)continue
+    if(!actor.prepareMotion)throw Error((i+1)+'人目のモデルを先に読み込んでください')
+    try{
+      const commit=await actor.prepareMotion(spec.motion)
+      commits.push(()=>{commit();actor.spec=spec})
+    }catch(e){throw Error((i+1)+'人目：'+(e?.message||'振付を読み込めませんでした'))}
+  }
+  for(const commit of commits)commit()
+  refreshCast()
+}
+function showArchiveRoles(entries,target){
+  const actors=target==='all'?cast.map((_,i)=>i):[+target]
+  archiveChoice={entries,actors,original:specs()}
+  $('archiveRoles').replaceChildren()
+  actors.forEach((i,j)=>{
+    const label=document.createElement('label')
+    label.textContent=(i+1)+'人目：'+(cast[i].spec.model?.name||'標準キャラ')
+    const select=document.createElement('select')
+    select.id='archive-role-'+i
+    select.add(new Option('変更しない',''))
+    entries.forEach((entry,k)=>select.add(new Option(entry.name,String(k))))
+    select.value=actors.length>1&&actors.length===entries.length?String(j):''
+    label.append(select)
+    $('archiveRoles').append(label)
+  })
+  show('motionRoles')
+}
+on('applyArchive',()=>{
+  const choice=archiveChoice
+  if(!choice)return
+  const selections=choice.actors.map(i=>[i,$('archive-role-'+i).value]).filter(([,v])=>v!=='')
+  if(!selections.length)return notify('振付を選んでください')
+  archiveChoice=null
+  task(async()=>{
+    if(choice.original.length!==cast.length||choice.original.some((s,i)=>s!==cast[i].spec))throw Error('キャストが変わりました。もう一度選んでください')
+    const cache=new Map(),next=specs()
+    for(const [i,k] of selections){
+      const entry=choice.entries[+k]
+      if(!cache.has(k))cache.set(k,new File([entry.read()],entry.name.split('/').pop()))
+      next[i]={...next[i],motion:cache.get(k)}
+    }
+    await commitMotions(next)
+  })
+})
+on('cancelArchive',()=>{archiveChoice=null;show('cast')})
+function applyFiles(kind,files,target=$('target').value){
   if(!files.length)return
   task(async()=>{
-    const target=$('target').value
-    if(files.length!==1&&(target!=='all'||files.length!==cast.length))throw Error('ファイルは1本または全員分を指定してください')
+    if(target!=='all'&&(!/^\d+$/.test(target)||+target>=cast.length))throw Error('対象のキャラクターがいません')
+    if(files.length!==1&&(target!=='all'||files.length!==cast.length))throw Error('ファイルは1本または人数分を指定してください')
+    if(kind==='motion'&&files.length===1&&extension(files[0].name)==='zip'){
+      const entries=(await members(files[0])).filter(f=>['vmd','vrma','glb'].includes(extension(f.name)))
+      if(entries.length>1){showArchiveRoles(entries,target);return}
+    }
     const next=specs().map((s,i)=>{
       if(target!=='all'&&+target!==i)return s
-      const f=files[i]||files[0]
-      return kind==='model'?{model:f}:{...s,motion:f}
+      const file=files[i]||files[0]
+      return kind==='model'?{model:file}:{...s,motion:file}
     })
-    if(kind==='motion'){
-      const commits=[]
-      for(const [i,spec] of next.entries()){
-        const actor=cast[i]
-        if(actor.spec===spec)continue
-        if(!actor.prepareMotion)throw Error((i+1)+'人目のモデルを先に読み込んでください')
-        const commit=await actor.prepareMotion(spec.motion)
-        commits.push(()=>{commit();actor.spec=spec})
-      }
-      for(const commit of commits)commit()
-      refreshCast()
-    }else await replace(next)
+    if(kind==='motion')await commitMotions(next)
+    else await replace(next)
   })
 }
 for(const kind of ['model','motion']){
   const input=$(kind+'File')
-  on(kind,()=>{input.value='';input.click()})
-  input.onchange=()=>applyFiles(kind,Array.from(input.files))
+  on(kind,()=>pick(kind,$('target').value))
+  input.onchange=()=>{
+    const target=pickTarget?.kind===kind?pickTarget.target:$('target').value
+    pickTarget=null
+    applyFiles(kind,Array.from(input.files),target)
+  }
 }
-on('detach',()=>{
-  const target=$('target').value
+function detach(target){
+  if(recording||busy)return notify('準備中または録画中です')
   cast.forEach((a,i)=>{
     if(a.spec.motion&&(target==='all'||+target===i)){
       a.clearMotion()
       a.spec={model:a.spec.model}
     }
   })
-  sheet.close()
   refreshCast()
-})
+}
+on('detach',()=>detach($('target').value))
 on('demo',()=>applyFiles('model',[null]))
 on('save',()=>task(async()=>{await saveSet(specs());notify('端末に保存しました')}))
 on('load',()=>task(async()=>replace(await loadSet())))

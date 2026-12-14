@@ -3,6 +3,7 @@ import {chromium} from 'playwright-core'
 import {readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import {pmx,vmd,vrm,vrma} from './assets-fixtures.js'
+import {zipSync} from 'fflate'
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
 try{
   const page=await browser.newPage({viewport:{width:390,height:844}})
@@ -62,10 +63,43 @@ try{
   await panel('cast')
   await page.selectOption('#count','2')
   await wait()
+  assert.match(await value('roster'),/2 .*—/)
   const motionFile=(name,bytes)=>({name,mimeType:'application/octet-stream',buffer:Buffer.from(bytes)})
+  const roleFile=async(kind,i,name,bytes)=>{
+    await panel('cast')
+    const chooserPromise=page.waitForEvent('filechooser')
+    await click('role-'+kind+'-'+i)
+    const chooser=await chooserPromise
+    assert.equal(chooser.isMultiple(),false)
+    await chooser.setFiles(motionFile(name,bytes))
+    await wait()
+  }
+  await roleFile('model',1,'second.pmx',pmx())
+  assert.match(await value('roster'),/1 .*衣装.pmx.*振付.vmd\n2 .*second.pmx.*—/)
+  await roleFile('motion',1,'individual.vmd',vmd())
+  assert.match(await value('roster'),/1 .*振付.vmd\n2 .*individual.vmd/)
+  await panel('cast')
+  await page.locator('#cast details summary').click()
+  await page.selectOption('#target','all')
+  await page.locator('#motionFile').evaluate(e=>e.multiple=true)
+  await page.setInputFiles('#motionFile',motionFile('pair.zip',zipSync({'left.vmd':vmd(),'right.vmd':vmd()})))
+  await wait()
+  await page.waitForSelector('#motionRoles',{state:'visible'})
+  await page.selectOption('#archive-role-0','1')
+  await page.selectOption('#archive-role-1','0')
+  await click('applyArchive')
+  await wait()
+  assert.match(await value('roster'),/1 .*right.vmd\n2 .*left.vmd/)
+  await panel('cast')
+  await click('save')
+  await wait()
+  await panel('cast')
+  await click('load')
+  await wait()
+  assert.match(await value('roster'),/1 .*衣装.pmx.*right.vmd\n2 .*second.pmx.*left.vmd/)
   const roles=async files=>{
     await panel('cast')
-    assert.equal(await page.inputValue('#target'),'all')
+    await page.selectOption('#target','all')
     await page.setInputFiles('#motionFile',files)
     await wait()
     console.log(await value('toast'))

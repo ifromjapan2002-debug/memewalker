@@ -47,3 +47,5 @@ output{float:right}
 #actions button{padding:7px 2px}
 @media(orientation:landscape) and (max-height:540px){#tools{max-width:none;position:absolute;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:72px}.badge{max-width:310px;margin-right:auto}dialog{max-height:96%}}
 #rec{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#b6193d;color:white;z-index:3}
+
+#roleList,#archiveRoles,.batchRoles{display:grid;gap:9px}.castRole{display:grid;gap:7px;padding:10px 0;border-bottom:1px solid var(--edge)}.roleLine{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}.roleLine span{font-size:13px;overflow-wrap:anywhere}.roleLine button{font-size:13px;padding:8px 10px}.castRole>button{justify-self:start;font-size:12px;min-height:36px}.batchRoles{padding-top:10px}#archiveRoles label{display:grid;gap:5px;overflow-wrap:anywhere}#archiveRoles select{width:100%;min-width:0}summary{cursor:pointer;padding:8px 0}

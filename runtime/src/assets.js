@@ -60,6 +60,7 @@ async function motion(file, model, rest, actor) {
   const format = formats.find(ext => files.some(f => extension(f.name) === ext))
   if (!format) throw Error(mesh || vrm ? 'VMD または VRMA を選択してください' : 'GLB モーションを選択してください')
   const candidates = files.filter(f => extension(f.name) === format)
+  if (candidates.length>1) throw Error('複数の振付入りZIPです。1つのZIPを選択し、振付を個別に指定してください')
   if (format === 'vmd') {
     let last
     for (const entry of candidates) {
