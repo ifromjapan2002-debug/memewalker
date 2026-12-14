@@ -34,6 +34,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 // Replicating the ARSCNView's GPU layer can leave the second eye black.
 final class CameraContainer: UIView {
     let camera = ARSCNView(frame: .zero)
+    let selfie = UIImageView()
     private let eyes = UIView(frame: .zero)
     private let left = CALayer()
     private let right = CALayer()
@@ -53,6 +54,9 @@ final class CameraContainer: UIView {
         super.init(frame: frame)
         clipsToBounds = true
         addSubview(camera)
+        selfie.isHidden = true
+        selfie.backgroundColor = .black
+        addSubview(selfie)
         eyes.backgroundColor = .black
         eyes.isUserInteractionEnabled = false
         eyes.isHidden = true
@@ -68,6 +72,7 @@ final class CameraContainer: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         camera.frame = bounds
+        selfie.frame = bounds
         eyes.frame = bounds
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -111,6 +116,15 @@ final class WalkerController: UIViewController, ARSessionDelegate {
     private var ar: ARSCNView { preview.camera }
     private var web: WKWebView!
     private let capture = Capture()
+    private var geometry = WorldGeometry()
+    private var front: FrontCamera?
+    private var stoppingFront = false
+    private var selfieVisible: Bool { front != nil && preview.selfie.image != nil }
+    private var poseRequested = false
+    private var poseInFlight = false
+    private var viewport: FrontCamera.Viewport? {
+        FrontCamera.Viewport(size: preview.bounds.size, interface: view.window?.windowScene?.interfaceOrientation)
+    }
     private var ready = false
     private var analysis = false
     private var running = false
@@ -233,6 +247,11 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         resumeIfNeeded()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let front, let viewport { front.setViewport(viewport) }
+    }
+
     func suspend() {
         UIApplication.shared.isIdleTimerDisabled = false
         if padActive { send("controller", ["connected": false]); padActive = false }
@@ -242,10 +261,11 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         running = false
         normal = false
         capture.stopIfActive()
+        if front != nil { stopFront("内カメラを停止しました。") }
     }
 
     func resumeIfNeeded() {
-        guard ready, !analysis, !running, !requestingAccess,
+        guard ready, !analysis, !running, !requestingAccess, front == nil, !stoppingFront,
               view.window?.windowScene?.activationState == .foregroundActive else { return }
         guard ARWorldTrackingConfiguration.isSupported else {
             event("ARKitの世界追跡に対応したiPhoneが必要です。")
@@ -271,6 +291,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         configuration.planeDetection = [.horizontal]
         configuration.environmentTexturing = .none
         configuration.isLightEstimationEnabled = true
+        geometry.configure(configuration)
         let options: ARSession.RunOptions = pendingReset ? [.resetTracking, .removeExistingAnchors] : []
         lastTime = 0
         frameCount = 0
@@ -293,7 +314,26 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         case "resume":
             analysis = false
             resumeIfNeeded()
+        case "selfie":
+            switchCamera(command["enabled"] as? Bool == true)
+        case "pose":
+            poseRequested = selfieVisible && command["enabled"] as? Bool == true
+            front?.requestPose(poseRequested)
+        case "depth":
+            let enabled = command["enabled"] as? Bool == true
+            guard !enabled || (front == nil && !stoppingFront) else {
+                event("内カメラでは深度を使用できません。")
+                return
+            }
+            guard enabled != geometry.enabled else { return }
+            geometry.request(enabled)
+            // ARSession.run without reset options preserves the fixed world anchor.
+            if running {
+                running = false
+                resumeIfNeeded()
+            }
         case "reset":
+            guard front == nil, !stoppingFront, !preview.split else { return }
             anchor = nil
             pendingReset = true
             limitedCount = 0
@@ -301,6 +341,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
             resumeIfNeeded()
             event("追跡をリセットしました。床や机を映してください。")
         case "place":
+            guard front == nil, !stoppingFront, !preview.split else { return }
             let x = (command["x"] as? NSNumber)?.doubleValue ?? 0.5
             let y = (command["y"] as? NSNumber)?.doubleValue ?? 0.5
             guard (0...1).contains(x), (0...1).contains(y) else { return }
@@ -309,18 +350,97 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         case "goggles":
             setGoggles(command["enabled"] as? Bool == true)
         case "photo":
-            guard !preview.split, running, let png = command["overlay"] as? String else {
-                event("AR画面を表示してから撮影してください。")
+            guard !preview.split, let png = command["overlay"] as? String,
+                  let image = running ? ar.snapshot() : preview.selfie.image else {
+                event("カメラ映像を表示してから撮影してください。")
                 return
             }
-            capture.photo(camera: ar.snapshot(), overlay: png, split: preview.split)
+            capture.photo(camera: image, overlay: png, split: false)
         case "video":
-            capture.video(enabled: command["enabled"] as? Bool == true)
+            let enabled = command["enabled"] as? Bool == true
+            guard !enabled || (!preview.split && (running || selfieVisible)) else {
+                event("通常のカメラ表示で録画を開始してください。", recording: false)
+                return
+            }
+            capture.video(enabled: enabled)
         case "export":
             guard let name = command["name"] as? String else { return }
             capture.share(json: command["data"] as? String, base64: command["base64"] as? String,
                           name: name, from: self)
         default: return
+        }
+    }
+
+    private func switchCamera(_ enabled: Bool) {
+        guard ready, !analysis, !preview.split, !capture.switchLocked, !stoppingFront else {
+            event("録画や分割表示、処理を終了してから切り替えてください。", selfie: selfieVisible)
+            return
+        }
+        if !enabled {
+            if front != nil { stopFront("外カメラに戻ります。元の場所を映してください。") }
+            else { event("外カメラ", selfie: false) }
+            return
+        }
+        guard front == nil else {
+            event(selfieVisible ? "内カメラ" : "内カメラを起動中です。", selfie: selfieVisible)
+            return
+        }
+        guard running, let viewport, AVCaptureDevice.authorizationStatus(for: .video) == .authorized,
+              view.window?.windowScene?.activationState == .foregroundActive else {
+            event("カメラ権限と起動状態を確認してください。", selfie: false)
+            return
+        }
+        ar.session.pause()
+        running = false
+        normal = false
+        preview.selfie.isHidden = false
+        let source = FrontCamera(viewport: viewport, deliver: { [weak self] source, viewport, image, pose in
+            self?.display(source, viewport, image, pose)
+        }, failed: { [weak self] source in
+            guard let self, self.front === source else { return }
+            self.stopFront("内カメラを使用できないため、外カメラに戻ります。")
+        })
+        front = source
+        source.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self, weak source] in
+            guard let self, let source, self.front === source, !self.selfieVisible else { return }
+            self.stopFront("内カメラの起動がタイムアウトしました。")
+        }
+    }
+
+    private func display(_ source: FrontCamera, _ area: FrontCamera.Viewport, _ image: CGImage, _ jpeg: String?) {
+        guard front === source, ready, !analysis, let viewport else { return }
+        guard viewport == area else { source.setViewport(viewport); return }
+        let first = !selfieVisible
+        preview.selfie.image = UIImage(cgImage: image)
+        if first { event("内カメラ（左右反転・AR追跡なし）", selfie: true) }
+        if !frameInFlight {
+            frameInFlight = true
+            send("frame", ["selfie": true, "tracking": "selfie", "info": "内カメラ・左右反転",
+                           "depthMode": "内カメラ・深度なし", "boxes": []]) { [weak self] in
+                self?.frameInFlight = false
+            }
+        }
+        if poseRequested, !poseInFlight, let jpeg {
+            poseInFlight = true
+            web.callAsyncJavaScript("return window.MW?.pose?.(jpeg)", arguments: ["jpeg": jpeg],
+                                    in: nil, in: .page) { [weak self] _ in self?.poseInFlight = false }
+        }
+    }
+
+    private func stopFront(_ message: String) {
+        guard let source = front else { return }
+        front = nil
+        poseRequested = false
+        preview.selfie.isHidden = true
+        preview.selfie.image = nil
+        stoppingFront = true
+        capture.stopIfActive()
+        event(message, selfie: false)
+        // Release the camera on its capture queue before ARKit requests it again.
+        source.stop { [weak self] in
+            self?.stoppingFront = false
+            self?.resumeIfNeeded()
         }
     }
 
@@ -351,10 +471,11 @@ final class WalkerController: UIViewController, ARSessionDelegate {
 
     private func setGoggles(_ enabled: Bool) {
         let landscape = view.window?.windowScene?.interfaceOrientation.isLandscape == true
-        preview.split = enabled && running && landscape && preview.bounds.width > preview.bounds.height
+        preview.split = enabled && running && normal && anchor != nil && !capture.switchLocked &&
+            front == nil && landscape && preview.bounds.width > preview.bounds.height
         lastEyeFrame = 0
         event(preview.split ? "着席したまま使用してください。左右は同一映像です。" :
-              (enabled ? "ARを開始し、端末を横向きにしてください。" : "通常表示"), goggles: preview.split)
+              (enabled ? "追跡が安定してから配置し、着席して横向きにしてください。" : "通常表示"), goggles: preview.split)
     }
 
     private func tracking(_ state: ARCamera.TrackingState) -> String {
@@ -411,11 +532,13 @@ final class WalkerController: UIViewController, ARSessionDelegate {
                                                  zNear: CGFloat(CameraMath.near), zFar: CGFloat(CameraMath.far))
         let p = projection.columns
         let transform: Any = anchor.map { Self.columns($0.transform) as Any } ?? NSNull()
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "tracking": state, "info": lastInfo, "anchor": transform, "placement": placement,
             "goggles": preview.split,
             "view": Self.columns(viewMatrix), "projection": CameraMath.projection(p.0, p.1, p.2, p.3)
         ]
+        geometry.append(to: &payload, frame: frame, viewport: preview.split ? preview.eyeSize : ar.bounds.size,
+                        orientation: orientation, origin: anchor?.transform.columns.3, tracked: normal)
         frameInFlight = true
         send("frame", payload) { [weak self] in self?.frameInFlight = false }
     }
@@ -425,27 +548,36 @@ final class WalkerController: UIViewController, ARSessionDelegate {
     }
 
     func sessionWasInterrupted(_ session: ARSession) {
+        guard running else { return }
         if preview.split { setGoggles(false) }
         normal = false
         event("ARが中断されました。")
     }
 
     func sessionInterruptionEnded(_ session: ARSession) {
+        guard running else { return }
         event("元の場所を映して再認識してください。戻らない場合は追跡をリセットしてください。")
     }
 
     func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
     func session(_ session: ARSession, didFailWithError error: Error) {
+        guard running else { return }
         if preview.split { setGoggles(false) }
         running = false
         normal = false
+        if geometry.recover() {
+            event("空間認識を水平面のみに切り替えます。")
+            resumeIfNeeded()
+            return
+        }
         event("ARエラー \(error.localizedDescription) カメラの設定を確認し、追跡をリセットしてください。")
     }
 
-    func event(_ message: String, recording: Bool? = nil, goggles: Bool? = nil) {
+    func event(_ message: String, recording: Bool? = nil, goggles: Bool? = nil, selfie: Bool? = nil) {
         var data: [String: Any] = ["message": message]
         if let recording { data["recording"] = recording }
         if let goggles { data["goggles"] = goggles }
+        if let selfie { data["selfie"] = selfie }
         send("event", data)
     }
 

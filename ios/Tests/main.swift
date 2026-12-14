@@ -24,3 +24,27 @@ for path in ["/index.html", "/app.js", "/ammo.wasm.js", "/studio/pose.bytes.js"]
     precondition(ResourcePath.relative(path) == String(path.dropFirst()))
 }
 print("Meme Walker Swift projection, anchor and resource-path checks passed")
+
+for invalid: Float in [.nan, .infinity, -.infinity, -1, 0, 0.08, 16.01, 66] {
+    precondition(SceneMath.millimetres(invalid, confidence: 2) == 0)
+}
+precondition(SceneMath.millimetres(0.354, confidence: 0) == 0)
+precondition(SceneMath.millimetres(1.2346, confidence: 1) == UInt16(1235).littleEndian)
+precondition(SceneMath.millimetres(16, confidence: 2) == UInt16(16000).littleEndian)
+for invalid: Double in [.nan, .infinity, -.infinity, -0.0001, 1, 1.2] {
+    precondition(SceneMath.sample(invalid, count: 256) == nil)
+}
+precondition(SceneMath.sample(0.99999, count: 256) == 255)
+precondition(SceneMath.sample(0, count: 192) == 0)
+precondition(SceneMath.sample(0.5, count: 0) == nil)
+precondition(SceneMath.Cell(SIMD3(-0.01, -0.9, 0.01), relativeTo: -1.0)?.centre == SIMD2<Float>(-0.11, 0.11))
+precondition(SceneMath.Cell(SIMD3(1, -0.98, 1), relativeTo: -1.0) == nil)
+precondition(SceneMath.Cell(SIMD3(Float.nan, 1, 1), relativeTo: 0) == nil)
+precondition(SceneMath.Cell(SIMD3(1, 3, 1), relativeTo: 0) == nil)
+print("Meme Walker Swift depth units, invalid samples and collision-grid checks passed")
+
+let diamond = [SIMD2<Float>(3, 1), SIMD2<Float>(4, 0), SIMD2<Float>(3, -1), SIMD2<Float>(2, 0)]
+precondition(SceneMath.floorScale(diamond, centre: SIMD2(3, 0), size: SIMD2(2, 2)) == 0.5)
+precondition(SceneMath.floorScale(diamond.reversed(), centre: SIMD2(3, 0), size: SIMD2(2, 2)) == 0.5)
+precondition(SceneMath.floorScale(diamond, centre: SIMD2(3, 2), size: SIMD2(2, 2)) == 0)
+print("Meme Walker Swift conservative floor-boundary checks passed")

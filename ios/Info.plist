@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>AR空間の位置追跡と3Dモデルの表示にカメラを使用します。映像を外部へ送信しません。</string>
+	<string>AR空間の認識、キャラクターと一緒の撮影、内カメラでの動きの模倣に使用します。映像の解析は端末内で行います。</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arkit</string>

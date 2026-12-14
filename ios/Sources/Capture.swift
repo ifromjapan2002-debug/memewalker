@@ -11,6 +11,7 @@ final class Capture: NSObject, RPScreenRecorderDelegate {
     private var busy = false
     private var stopRequested = false
     private var savingPhoto = false
+    var switchLocked: Bool { busy || savingPhoto || recorder.isRecording }
 
     override init() {
         super.init()
@@ -145,7 +146,8 @@ final class Capture: NSObject, RPScreenRecorderDelegate {
         let bytes: Data
         let filename: String
         let basename = (name as NSString).lastPathComponent
-        if let base64, basename.hasSuffix(".vrma"), base64.utf8.count <= 8 * 1024 * 1024,
+        if let base64, (basename.hasSuffix(".vrma") || basename.hasSuffix(".vrm")),
+           base64.utf8.count <= (basename.hasSuffix(".vrm") ? 32 : 8) * 1024 * 1024,
            let binary = Data(base64Encoded: base64), binary.count >= 20,
            binary.starts(with: [0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0]) {
             bytes = binary
@@ -156,7 +158,7 @@ final class Capture: NSObject, RPScreenRecorderDelegate {
             bytes = data
             filename = (basename.hasSuffix(".mwpose") || basename.hasSuffix(".json")) ? basename : "motion.mwpose"
         } else {
-            notify?("モーションを書き出せませんでした。", nil)
+            notify?("データを書き出せませんでした。", nil)
             return
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
