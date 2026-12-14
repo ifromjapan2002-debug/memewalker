@@ -59,9 +59,11 @@ const ring=new T.Mesh(new T.RingGeometry(.205,.218,48),new T.MeshBasicMaterial({
 ring.rotation.x=-Math.PI/2
 ring.position.y=.001
 group.add(ring)
-const actions={idle:'待機',wave:'手を振る',bow:'お辞儀',clap:'拍手',cheer:'バンザイ',squat:'しゃがむ',sit:'座る',sleep:'寝る',dance:'ダンス',external:'読込モーション',ai:'生成した動作'}
+const actions={idle:'待機',wave:'手を振る',bow:'お辞儀',clap:'拍手',cheer:'バンザイ',squat:'しゃがむ',sit:'座る',sleep:'寝る',dance:'ダンス',external:'読込モーション',ai:'生成した動作',kiss:'キスの仕草',pat:'頭をなでる仕草'}
 let cast=[],action='idle',time=0,playing=true,travel=0,run=false,clip=null
 let frame=null,preview=!native,split=false,busy=false,recording=false
+let companion='off',lookAtUser=false,gesture='kiss',approachFor=null
+const pad={x:0,y:0,at:0,connected:false}
 let height=.25,heading=0,baseYaw=0,seatAnchor=false,requestSeat=false,pending=null
 let previous=0,perfStart=0,frames=0,fps=0,elapsed=0,lastFrameAt=0
 const stick={x:0,y:0}
@@ -72,6 +74,7 @@ function setPlay(state){
   $('play').textContent=playing?'一時停止':'再生'
 }
 function change(name){
+  if(!['idle','walk','run'].includes(name)){companion='off';approachFor=null;syncCompanion()}
   if(name==='external'&&!cast.some(a=>a.spec.motion))return notify('「素材」でモーションを選んでください')
   if(name==='ai'&&!clip)return notify('先に動画から生成・選択してください')
   if(name==='external'||action==='external')for(const a of cast)a.driver.reset()
@@ -179,6 +182,7 @@ async function replace(next){
   refreshCast()
 }
 function refreshCast(){
+  companion='off';approachFor=null;syncCompanion()
   $('count').value=cast.length
   const target=$('target').value
   $('target').replaceChildren(new Option('全員','all'))
@@ -338,6 +342,7 @@ for(const id of ['height','yaw','speed','lift','gap','seatCm']) $(id).oninput=la
 document.querySelectorAll('[data-size]').forEach(b=>b.onclick=()=>{$('height').value=b.dataset.size;labels()})
 labels()
 function home(){
+  companion='off';approachFor=null;syncCompanion()
   heading=baseYaw
   group.position.set(0,0,0)
   $('yaw').value=0
@@ -355,6 +360,7 @@ on('seat',()=>{
   notify('座面の中央をタップしてください')
 })
 function setPreview(value){
+  companion='off';approachFor=null;syncCompanion()
   if(preview&&!value){lastFrameAt=0;frame=null}
   preview=value||!native
   canvas.classList.toggle('preview',preview)
@@ -409,6 +415,7 @@ function onEvent(data){
   if(data.preview!=null)setPreview(data.preview)
   if(data.goggles!=null){
     split=!!data.goggles
+    if(split&&companion==='follow')stopCompanion()
     hud.hidden=split||recording
     if(!split&&data.message)notify(data.message)
   }
@@ -420,10 +427,50 @@ function onEvent(data){
     hud.hidden=recording||split
   }
 }
-window.MW={frame:onFrame,event:onEvent,native,send}
+function syncCompanion(){
+  $('companionStatus').textContent=companion==='off'?'停止':companion==='approach'?'近づく':'並んで歩く'
+  $('gaze').checked=lookAtUser
+}
+function stopCompanion(){
+  companion='off';approachFor=null
+  if(['walk','run','kiss','pat'].includes(action))change('idle')
+  syncCompanion()
+}
+function startCompanion(mode,after=null){
+  if(cast.length!==1||preview||!frame?.anchor||frame.tracking!=='normal'||performance.now()-lastFrameAt>1800||seatAnchor){
+    return notify('ARで1人を床に配置し、追跡が正常な状態でお試しください')
+  }
+  if(mode==='follow'&&split)return notify('ゴーグル中は着席して使用してください')
+  companion=mode;approachFor=after;lookAtUser=true;change('idle');syncCompanion()
+}
+$('gaze').onchange=()=>{lookAtUser=$('gaze').checked}
+on('approach',()=>{sheet.close();startCompanion('approach')})
+on('follow',()=>{sheet.close();startCompanion('follow')})
+on('companionStop',()=>{sheet.close();stopCompanion()})
+$('gesture').onchange=()=>gesture=$('gesture').value
+on('nearGesture',()=>{sheet.close();startCompanion('approach',gesture)})
+function controller(data){
+  if(data.connected===false){pad.x=pad.y=0;pad.connected=false;return}
+  pad.connected=true;pad.at=performance.now()
+  if(Number.isFinite(data.x)&&Number.isFinite(data.y)){
+    pad.x=T.MathUtils.clamp(data.x,-1,1);pad.y=T.MathUtils.clamp(data.y,-1,1)
+  }
+  if(busy||document.hidden||recording||sheet.open)return
+  switch(data.button){
+    case 'south':change('jump');break
+    case 'east':stopCompanion();change('idle');break
+    case 'west':gesture=gesture==='kiss'?'pat':'kiss';$('gesture').value=gesture;notify(actions[gesture]);break
+    case 'north':startCompanion('approach',gesture);break
+    case 'left':lookAtUser=!lookAtUser;syncCompanion();break
+    case 'right':startCompanion('approach');break
+    case 'menu':if(split)goggles(false);else hud.hidden=!hud.hidden;break
+  }
+}
+window.MW={frame:onFrame,event:onEvent,native,send,controller}
 on('clean',()=>{hud.hidden=true;notify('タップで操作を再表示',1400)})
 on('goggles',()=>show('safety'))
 function goggles(enabled){
+  if(companion==='follow')stopCompanion()
   split=enabled
   stick.x=stick.y=0
   hud.hidden=enabled||recording
@@ -497,7 +544,35 @@ function positionCamera(){
 function update(dt){
   const view=camera.matrixWorld.elements
   const yaw=T.MathUtils.degToRad(+$('yaw').value)
-  const walk=stride(stick.x,stick.y,Math.atan2(view[8],view[10])+yaw,run,height,dt)
+  const activePad=pad.connected&&performance.now()-pad.at<800&&!sheet.open
+  const x=stick.x|| (activePad?pad.x:0),y=stick.y||(activePad?pad.y:0)
+  const valid=preview||!!(frame?.anchor&&frame.tracking==='normal'&&performance.now()-lastFrameAt<900)
+  const walk=valid?stride(x,y,Math.atan2(view[8],view[10])+yaw,run,height,dt):null
+  if(walk&&companion!=='off'){companion='off';approachFor=null;syncCompanion()}
+  if(!valid&&companion!=='off')stopCompanion()
+  if(companion==='follow'&&split)stopCompanion()
+  if(companion!=='off'&&valid&&!preview&&!walk&&cast.length===1){
+    const px=view[12]-world.position.x,pz=view[14]-world.position.z
+    const dx=px-group.position.x,dz=pz-group.position.z
+    const gap=Math.max(.7,Math.min(1.6,height*.65))
+    const dist=Math.hypot(dx,dz)
+    const tx=companion==='follow'?px+view[0]*gap+view[8]*gap*.35:px
+    const tz=companion==='follow'?pz+view[2]*gap+view[10]*gap*.35:pz
+    const vx=tx-group.position.x,vz=tz-group.position.z,len=Math.hypot(vx,vz)
+    const step=Math.min(Math.max(0,len-(companion==='approach'?gap:.18)),dt*Math.min(.8,height*.52))
+    if(step>.00001&&dist>gap*.8){
+      if(action!=='walk')change('walk')
+      heading=Math.atan2(vx,vz)-yaw
+      travel+=step/height;group.position.x+=vx/len*step;group.position.z+=vz/len*step
+    }else{
+      if(action==='walk')change('idle')
+      if(dist>.02)heading=Math.atan2(dx,dz)-yaw
+      if(companion==='approach'){
+        const next=approachFor;companion='off';approachFor=null;syncCompanion()
+        if(next)change(next)
+      }
+    }
+  }
   if(walk&&action!=='jump'){
     const desired=run?'run':'walk'
     if(action!==desired||!playing)change(desired)
@@ -505,7 +580,7 @@ function update(dt){
     travel+=walk.distance
     group.position.x+=walk.x
     group.position.z+=walk.z
-  }else if(action==='walk'||action==='run'||(action==='jump'&&time>=.94))change('idle')
+  }else if((companion==='off'&&(action==='walk'||action==='run'))||(action==='jump'&&time>=.94)||(['kiss','pat'].includes(action)&&time>=2.6))change('idle')
   if(sheet.open&&duration()&&!$('moves').hidden)showTime()
   if(playing){
     const state=advance(time,dt,1,duration(),$('loop').checked)
@@ -520,12 +595,16 @@ function update(dt){
   const ai=action==='ai'?sampleStudio(clip,time,$('translate').checked):null
   const formation=$('formation').value
   const physics=$('physics').checked
+  group.updateWorldMatrix(true,false)
   for(const [i,a] of cast.entries()){
     const [x,z]=lane(i,cast.length,formation,+$('gap').value)
     a.root.scale.setScalar(height)
     a.root.position.set(x*height,0,z*height)
     const external=action==='external'&&!!a.spec.motion
-    if(!external)a.driver.pose({action:action==='external'?'idle':action,time,dt,distance:travel,ai,seat:(seat||floorOffset)/height})
+    const preset=$('idleStyle').value
+    const style=preset==='auto'?i%6:+preset
+    const gaze=lookAtUser&&valid&&['idle','kiss','pat','walk'].includes(action)?a.root.worldToLocal(new T.Vector3(view[12],view[13],view[14])):null
+    if(!external)a.driver.pose({action:action==='external'?'idle':action,time:action==='idle'?time+i*.83:time,dt,distance:travel,ai,style,gaze,seat:(seat||floorOffset)/height})
     a.update(dt,external?Math.min(time,a.duration):time,formation!=='original',physics,external)
   }
 }
@@ -548,6 +627,7 @@ function diagnostics(now){
   $('tracking').textContent=preview?'試写 · '+cast.length+'人':tracking+' · '+(frame?.anchor?'固定済み':'未配置')
   $('stats').textContent=[
     preview?'試写中':frame?.info,
+    pad.connected&&performance.now()-pad.at<800?'コントローラー接続中':'コントローラー未入力',
     fps+' fps  動作 '+(elapsed/frames).toFixed(1)+' ms / フレーム',
     '頂点・画像の概算 '+Math.ceil(cast.reduce((n,a)=>n+a.bytes,0)/1048576)+' MiB\n描画 '+renderer.info.memory.geometries+' 形状 / '+renderer.info.memory.textures+' 画像',
     ...cast.map((a,i)=>(i+1)+'  '+(a.report||'標準キャラ')+'  脚 '+a.driver.legs+' / 腕 '+a.driver.arms)

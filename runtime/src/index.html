@@ -58,6 +58,10 @@
 </section>
 <section id="moves">
 <div id="actions"></div>
+<label>待機スタイル <select id="idleStyle"><option value="auto">自動（各キャラ別）</option><option value="0">リラックス</option><option value="1">上品</option><option value="2">軽やか</option><option value="3">落ち着き</option><option value="4">カジュアル</option><option value="5">凛とした</option></select></label>
+<h3>交流</h3><label><input id="gaze" type="checkbox"> こちらを見つめる</label><small>ARで1人を床に配置して使用。障害物回避は未対応です。ゴーグルは座ったまま使用してください。</small>
+<div class="row"><button id="approach">近づく</button><button id="follow">一緒に歩く</button></div>
+<label>仕草 <select id="gesture"><option value="kiss">キス</option><option value="pat">頭をなでる</option></select></label><button id="nearGesture">近づいて仕草をする</button><button id="companionStop">交流を停止</button><small id="companionStatus">停止</small>
 <button id="studio" class="primary">動画から動作を生成・管理</button>
 <label><input id="translate" type="checkbox" checked> AI の移動を反映</label>
 <h3 id="now">再生</h3>
@@ -83,7 +87,7 @@
 <label><input id="physics" type="checkbox" checked> 髪・衣服の物理</label>
 <label><input id="lite" type="checkbox"> 低負荷描画</label>
 <button id="reset">追跡をリセット</button>
-<button id="goggles">ゴーグル表示</button>
+<button id="goggles">ゴーグル表示</button><h3>Bluetoothコントローラー</h3><small>OSのBluetooth設定で接続。左スティック：移動、下：ジャンプ、右：停止、左：仕草変更、上：近づいて仕草、L：視線、R：近づく、メニュー：UI切替／ゴーグル終了。ボタン位置は機器依存です。</small>
 <pre id="stats"></pre>
 <button id="guide">使い方</button>
 <button data-doc="Privacy">プライバシー</button><button data-doc="Terms">利用条件</button><button data-doc="THIRD_PARTY_NOTICES">ライセンス</button>

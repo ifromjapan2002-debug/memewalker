@@ -140,11 +140,11 @@ function strideTarget(phase,stride,running) {
   };
 }
 
-function procedural(rig,action,t,distance,seat) {
+function procedural(rig,action,t,distance,seat,style=0,human=false,gaze=null) {
   const pose = {shift:V(),turn:Q(),d:{}};
   const {hip,limbs,length:L,sitY,joints} = rig;
   const run = action==='run', walking = run || action==='walk';
-  const stride = Math.min(run?1.1:.79,(run?2.45:1.74)*L);
+  const stride = Math.min(run?1.1:human?.66:.79,(run?2.45:human?1.42:1.74)*L);
   const phase = ((distance/stride+(run ? .195 : .30))%1+1)%1;
   const beat = tau*phase;
   const breath = sin(t*2.1);
@@ -160,10 +160,26 @@ function procedural(rig,action,t,distance,seat) {
   if (walking) {
     shift.x = (run?.022:.045)*L*sin(beat-.27);
     shift.y = L*(run ? -.086-.119*cos(beat*2-2.1) : -.034-.025*cos(beat*2-.3));
-    lean = run?.235:.058;
-    twist = (run?.19:.094)*cos(beat-.35);
-    tilt = -.043*sin(beat);
+    lean = run?.235:human?.028:.058;
+    twist = (run?.19:human?.075:.094)*cos(beat-.35);
+    tilt = (human?-.027:-.043)*sin(beat);
     head = -.73*lean;
+  } else if (action==='idle' && human) {
+    // Six neutral personality presets; independent slow, bounded weight shifts.
+    const s=[1,-1,1,-1,1,-1][style]||1;
+    const k=[.75,.95,1.15,.65,.85,1.05][style]||.75;
+    const w=sin(t*.77*k+s*.7), b=sin(t*1.55*k);
+    shift.x=L*(s*.027+.026*w);
+    shift.y=-L*(.018+.006*b);
+    lean=.018+.014*b;
+    tilt=-s*.027-.018*w;
+    twist=.035*w;
+    head=-.014*b+s*.018;
+  } else if (action==='kiss'||action==='pat') {
+    const e=smooth(t/.65)*(1-smooth((t-1.8)/.75));
+    lean=(action==='kiss'?.22:.065)*e;
+    shift.z=L*(action==='kiss'?.055:.018)*e;
+    head=-.12*e;
   } else if (inSeat) {
     // Seat plane, expressed above the floor in standing-height units.
     // Preserve pelvic contact even for a child-sized actor on a high sofa.
@@ -229,15 +245,34 @@ function procedural(rig,action,t,distance,seat) {
 
   pose.d.spine = Q(lean,twist,tilt);
   pose.d.head = Q(lean+head,twist*.32,tilt*.37);
+  if(gaze&&joints.head){
+    const v=gaze.clone().sub(joints.head.p).sub(shift);
+    const yaw=clamp(Math.atan2(v.x,v.z),-.65,.65);
+    const pitch=clamp(-Math.atan2(v.y,Math.hypot(v.x,v.z)),-.38,.38);
+    pose.d.head.slerp(Q(pitch,yaw,tilt*.25),.85);
+  }
   for (const {arm,s} of limbs) {
     if (!arm) continue;
     let u = V(.142*s,-1,-.053), v = V(.03*s,-1,.174+.027*breath);
     if (walking) {
-      const a = (run?.83:.51)*cos(beat-.33)*s;
-      const bend = run?1.28:.39;
-      const upper = a+(run?.53:.12);
+      const a = (run?.83:human?.29:.51)*cos(beat-.33)*s;
+      const bend = run?1.28:human?.22+.10*(.5+.5*cos(beat)*s):.39;
+      const upper = a+(run?.53:human?.035:.12);
       u.set(.15*s,-cos(upper),-sin(upper));
       v.set(-.10*s,-cos(upper-bend),-sin(upper-bend));
+    } else if(action==='idle'&&human){
+      const w=sin(t*.85+style*1.4), e=.5-.5*cos(t*.51+style);
+      const bend=[.07,.16,.29,.12,.22,.13][style]||.07;
+      u.set(s*(.10+.025*w),-1,-.025+.045*w);
+      v.set(-s*.025,-1,bend+.045*w);
+      if((style===2&&s===1)||(style===4&&s===-1)){
+        u.set(s*.22,-1,.12*e);v.set(-s*.28,-.82,.22+.35*e);
+      }
+    } else if(action==='pat'&&s<0){
+      const e=smooth(t/.65)*(1-smooth((t-1.8)/.75));
+      u.lerp(V(-.18,.36,1),e);
+      v.lerp(V(.12,-.12+.16*sin(t*7),1),e);
+      pose.d[arm.c.name]=Q(.45*e,0,.1*e);
     } else if (action==='wave' && s<0) {
       u.set(-.79,.12,.45);
       v.set(.56*sin(t*8.7),1,.29);
@@ -362,7 +397,7 @@ export function createDriver(actor) {
       actor.resetPose?.();
       last = previous = from = null;
     },
-    pose({action='idle',time=0,distance=0,dt=0,ai,seat}={}) {
+    pose({action='idle',time=0,distance=0,dt=0,ai,seat,style=0,gaze}={}) {
       // MMD grants/physics modify bone state after our raw pose. Do not feed
       // their derived rotations back into the following frame.
       if (actor.mesh) actor.resetPose();
@@ -374,7 +409,7 @@ export function createDriver(actor) {
         elapsed = 0;
         last = action;
       }
-      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance,seat);
+      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance,seat,style,actor.kind!=='demo',gaze);
       elapsed += Math.max(0,dt);
       if (elapsed>=duration) from=null;
       previous = from ? transition(from,target,smooth(elapsed/duration)) : target;

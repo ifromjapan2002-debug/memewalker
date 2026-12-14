@@ -55,3 +55,6 @@ Set-Location ..
 Node.js 22 以上と curl が必要です。出力はルートの `dist/` です。Android は JDK 17、Android SDK 36、Gradle 8.13 で `gradle -p android :app:assembleDebug :app:lintDebug` を実行します。iOS は GitHub Actions に任せられます。実行時に有料 API や専用サーバーは不要です。
 
 [配信準備・収益化](docs/Release.md) ・ [プライバシー方針案](docs/Privacy.md) ・ [利用条件案](docs/Terms.md) ・ [ライセンス](THIRD_PARTY_NOTICES.md)
+
+### 交流・待機・ゲームコントローラー（試験機能）
+「動作」で6種類の待機スタイル（性別に依存しない名称）を選べます。標準ロボット以外は歩行の腕振りと歩幅を調整しています。ARで1人を床に置き、視線・近づく・一緒に歩く・キスや頭をなでる仕草を選択できます。仕草は骨格による近似で物理接触は行いません。ゴーグルでは着席して使用し、追従は無効です。家具・障害物回避は未対応です。

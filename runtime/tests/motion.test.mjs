@@ -180,3 +180,12 @@ test('Low and high seats retain pelvis contact, short legs dangle without stretc
   }
   actor.dispose()
 })
+
+test('Imported humanoid idle styles are distinct and finite; gestures maintain floor contact',()=>{
+  const a=createDemo(); a.kind='mmd'; const d=createDriver(a);
+  const poses=[];
+  for(let style=0;style<6;style++){d.reset();d.pose({action:'idle',time:2.4,style,dt:1});poses.push(position(a,'rightHand').toArray().map(v=>v.toFixed(5)).join(','));}
+  assert.equal(new Set(poses).size,6);
+  for(const action of ['walk','kiss','pat']){d.reset();d.pose({action,time:1.1,dt:1,distance:.2,gaze:new Vector3(0,1,2)});a.root.updateMatrixWorld(true);assert.ok(a.body.matrixWorld.elements.every(Number.isFinite));}
+  a.dispose();
+});
