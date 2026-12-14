@@ -11,9 +11,11 @@ import java.util.Arrays;
  * never a per-frame smoothing pass or a continuously recomputed hit. */
 final class ARCamera implements TextureView.SurfaceTextureListener {
     interface Output {
+        boolean acceptsFrame();
         void frame(String json);
         void notifyUser(String message);
         void cameraChanged(boolean selfie, String message);
+        void cameraStopped(boolean selfie, String message);
         void pose(String base64);
     }
     private final HandlerThread thread = new HandlerThread("MemeWalker-AR");
@@ -133,7 +135,8 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
 
     void setSelfie(boolean enabled) {
         queue.post(() -> {
-            if (!running || switching || goggles || enabled == selfie) {
+            if (!requested || background == null || (!running && enabled) ||
+                    switching || goggles || enabled == selfie) {
                 output.cameraChanged(selfie, "カメラを変更できません。通常表示でお試しください。");
                 return;
             }
@@ -210,17 +213,17 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
 
     private void cameraFailed(Exception e) {
         closeSession();
-        if (selfie) {
+        pose = false;
+        if (selfie && switching) {
+            // Only roll back an unconfirmed switch. After confirmation a recording
+            // may be in progress: never change cameras automatically in that case.
             selfie = false;
-            pose = false;
-            switching = true;
             output.notifyUser("内カメラを開始できません。外カメラに戻します。");
             startIfPossible();
-        } else if (switching) {
-            switching = false;
-            output.cameraChanged(false, "外カメラ停止。追跡をリセットしてください。");
         } else {
-            output.notifyUser("ARCore停止。リセットで再試行（" + e.getClass().getSimpleName() + "）。");
+            switching = false;
+            output.cameraStopped(selfie, "カメラ停止。追跡をリセットしてください（" +
+                    e.getClass().getSimpleName() + "）。");
         }
     }
 
@@ -308,7 +311,8 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
                 }
             }
             updateInfo();
-            output.frame("{\"view\":" + Arrays.toString(view) +
+            // Skip depth readback and encoding while a prior WebView frame is in flight.
+            if (output.acceptsFrame()) output.frame("{\"view\":" + Arrays.toString(view) +
                     ",\"projection\":" + Arrays.toString(projection) +
                     ",\"goggles\":" + goggles +
                     ",\"anchor\":" + location + ",\"placement\":" + placement + ",\"tracking\":\"" + status +

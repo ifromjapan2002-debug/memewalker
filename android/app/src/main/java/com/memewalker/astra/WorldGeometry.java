@@ -62,13 +62,17 @@ final class WorldGeometry {
             long now = SystemClock.elapsedRealtime();
             if (tracked && floorY != null && (!tracking || now >= nextBoxes)) {
                 nextBoxes = now + 333;
+                result.append(",\"boxes\":");
                 try {
-                    result.append(",\"boxes\":").append(boxes(session, floorY));
+                    result.append(boxes(session, floorY));
                 } catch (RuntimeException | JSONException failure) {
                     result.append("[]");
                 }
             } else if (!tracked || floorY == null) result.append(",\"boxes\":[]");
             tracking = tracked && floorY != null;
+        } else {
+            // Explicitly clear the renderer's last planes when depth is disabled.
+            result.append(",\"boxes\":[]");
         }
         return result.append(",\"depthMode\":\"").append(mode).append("\"").toString();
     }

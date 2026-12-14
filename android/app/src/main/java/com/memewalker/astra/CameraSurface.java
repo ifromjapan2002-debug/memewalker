@@ -20,7 +20,7 @@ final class CameraSurface {
     private final FloatBuffer flipped = buffer(-1,1, 1,1, -1,-1, 1,-1);
     private Bitmap poseImage;
     private ByteBuffer pixels;
-    private final ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+    private ByteArrayOutputStream jpeg;
     private final FloatBuffer uv = buffer(0,0, 0,0, 0,0, 0,0);
     final int texture;
     private final int program, position, texcoord;
@@ -111,6 +111,7 @@ final class CameraSurface {
         int w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
         if (poseImage == null || poseImage.getWidth() != w || poseImage.getHeight() != h) {
             clearPose();
+            jpeg = new ByteArrayOutputStream();
             pixels = ByteBuffer.allocateDirect(4 * w * h).order(ByteOrder.nativeOrder());
             poseImage = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         }
@@ -133,7 +134,7 @@ final class CameraSurface {
         if (poseImage != null) poseImage.recycle();
         poseImage = null;
         pixels = null;
-        jpeg.reset();
+        jpeg = null;
     }
 
     private static void checked(boolean ok) {

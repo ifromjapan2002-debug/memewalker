@@ -1,3 +1,3 @@
 <resources>
-    <string name="ar_disclosure">安全な場所で周囲を確認し、立ち止まって使用してください。\n\nこのアプリは Google が提供する Google Play 開発者サービス（ARCore）を使用します。AR 機能には Google 利用規約と Google プライバシー ポリシーが適用されます。\nhttps://policies.google.com/terms\nhttps://policies.google.com/privacy</string>
+    <string name="ar_disclosure">安全な場所で周囲を確認し、立ち止まって使用してください。\n\n内カメラの姿勢推定と外カメラの深度処理は、有効にした場合のみ端末内で行います。撮影した写真と動画は端末のメディアに保存されます。\n\nこのアプリは Google が提供する Google Play 開発者サービス（ARCore）を使用します。AR 機能には Google 利用規約と Google プライバシー ポリシーが適用されます。\nhttps://policies.google.com/terms\nhttps://policies.google.com/privacy</string>
 </resources>

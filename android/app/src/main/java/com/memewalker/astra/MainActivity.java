@@ -29,7 +29,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     private LocalCapture capture;
     private boolean resumed, consent, installAsked, installed, permissionAsked, paused;
     private boolean goggles, ready, previewRequested, asking;
-    private boolean selfie, switching, poseEnabled, recording;
+    private boolean selfie, switching, poseEnabled, recording, cameraStopped;
     private int photos;
     private volatile boolean destroyed;
     private String pendingMessage;
@@ -282,13 +282,13 @@ public final class MainActivity extends Activity implements ARCamera.Output {
             }
             case "goggles" -> toggleGoggles(enabled);
             case "photo" -> {
-                if (switching) { notifyUser("カメラ切り替え中です。"); return; }
+                if (switching || cameraStopped) { notifyUser("カメラの起動を確認してください。"); return; }
                 photos++;
                 capture.photo(bounds());
             }
             case "video" -> {
-                if (enabled && switching) {
-                    event("カメラ切り替え中です。", false, null);
+                if (enabled && (switching || cameraStopped)) {
+                    event("カメラの起動を確認してください。", false, null);
                 } else if (enabled) {
                     recording = true;
                     capture.start(bounds());
@@ -451,6 +451,10 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     }
 
     // Never enqueue unbounded frames if the renderer is importing or GPU-bound.
+    @Override public boolean acceptsFrame() {
+        return !destroyed && !evaluating.get();
+    }
+
     @Override public void frame(String json) {
         if (destroyed || !evaluating.compareAndSet(false, true)) return;
         runOnUiThread(() -> {
@@ -458,8 +462,19 @@ public final class MainActivity extends Activity implements ARCamera.Output {
                 evaluating.set(false);
                 return;
             }
+            cameraStopped = false;
             web.evaluateJavascript("window.MW && window.MW.frame(" + json + ")",
                     ignored -> evaluating.set(false));
+        });
+    }
+
+    @Override public void cameraStopped(boolean front, String message) {
+        runOnUiThread(() -> {
+            if (destroyed) return;
+            cameraStopped = true;
+            capture.stop();
+            if (goggles) toggleGoggles(false);
+            cameraChanged(front, message);
         });
     }
 
