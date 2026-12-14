@@ -62,6 +62,15 @@ try {
       report.push({cycle,verts:[0,1,2].map(i=>a.mesh.getVertexPosition(i,new THREE.Vector3()).toArray().join(',')),x,y,rejected,center:a.mesh.skeleton.bones[0].position.x,info:a.report,pixel:[...pixel]})
       a.dispose()
     }
+    // Verify independent actual tracks, not merely different filenames.
+    const a=await model(fixtures.pmx({physical:false}),'first.pmx')
+    const b=await model(fixtures.pmx({physical:false}),'second.pmx')
+    await a.setMotion(new File([fixtures.vmd('root',1)],'left.vmd'))
+    await b.setMotion(new File([fixtures.vmd('root',-1)],'right.vmd'))
+    a.update(0,.5,false,false,true)
+    b.update(0,.5,false,false,true)
+    const pair=[a.mesh.skeleton.bones[0].position.x,b.mesh.skeleton.bones[0].position.x]
+    a.dispose();b.dispose()
     // Bulky sleeves driven by opposing bones lose area under linear-blend
     // rotation. At 160 degrees QDEF and SDEF must preserve the triangle area.
     const areas=[]
@@ -82,10 +91,11 @@ try {
       a.dispose()
     }
     renderer.dispose()
-    return {report,areas}
+    return {report,areas,pair}
   })
   console.log(results)
   assert.deepEqual(errors,[])
+  assert.ok(Math.abs(results.pair[0]-.25)<.01 && Math.abs(results.pair[1]+.25)<.01, String(results.pair))
   const [bdef,sdef,qdef]=results.areas
   assert.ok(bdef<35 && sdef>500 && qdef>500)
   assert.match(results.report[3].info,/PMD .*1関節/)

@@ -57,11 +57,11 @@ export function pmx({ utf8=true, image='', skin=true, physical=true, twist=0 }={
   return result()
 }
 
-export function vmd(name = 'root') {
+export function vmd(name = 'root', direction = 1) {
   const { bytes, ints, floats, zeros, fixed, result } = writer()
   fixed('Vocaloid Motion Data 0002',30); zeros(20); ints(name ? 2 : 0)
   if (name) for (const t of [0,30]) {
-    fixed(name,15); ints(t); floats(t/60,t/300,0, 0,0,0,1)
+    fixed(name,15); ints(t); floats(direction*t/60,t/300,0, 0,0,0,1)
     bytes(...Array(8).fill(20), ...Array(8).fill(107)); zeros(48)
   }
   ints(2)
