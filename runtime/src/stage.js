@@ -1,3 +1,5 @@
+import {Matrix4} from 'three'
+const check=new Matrix4()
 // Metres in AR, actor heights in the pose driver. Both use Y-up and +Z forward.
 export function advance(time,dt,speed,duration,loop){
   const next=time+dt*speed
@@ -19,7 +21,7 @@ export function lane(index,count,mode,spacing){
   return [spacing*(index%columns-(n-1)/2),-row*spacing]
 }
 export function validFrame(f){
-  const matrix=m=>Array.isArray(m)&&m.length===16&&m.every(Number.isFinite)
+  const matrix=m=>Array.isArray(m)&&m.length===16&&m.every(Number.isFinite)&&Math.abs(check.fromArray(m).determinant())>1e-10
   return !!f&&matrix(f.projection)&&matrix(f.view)&&(f.anchor==null||matrix(f.anchor))
 }
 // Keep the previous cast intact until every new asset is ready.

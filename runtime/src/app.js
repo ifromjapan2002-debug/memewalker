@@ -74,9 +74,9 @@ function setPlay(state){
   $('play').textContent=playing?'一時停止':'再生'
 }
 function change(name){
-  if(!['idle','walk','run'].includes(name)){companion='off';approachFor=null;syncCompanion()}
   if(name==='external'&&!cast.some(a=>a.spec.motion))return notify('「素材」でモーションを選んでください')
   if(name==='ai'&&!clip)return notify('先に動画から生成・選択してください')
+  if(!['idle','walk','run'].includes(name)){companion='off';approachFor=null;syncCompanion()}
   if(name==='external'||action==='external')for(const a of cast)a.driver.reset()
   time=0
   action=name
@@ -90,7 +90,7 @@ for(const [id,title] of Object.entries(actions)){
   const b=document.createElement('button')
   b.dataset.action=id
   b.textContent=title
-  b.onclick=()=>{sheet.close();change(id)}
+  b.onclick=()=>{sheet.close();if(id==='idle')stopCompanion();change(id)}
   $('actions').append(b)
 }
 $('seek').oninput=()=>{time=+$('seek').value;setPlay(false);showTime()}
@@ -117,7 +117,9 @@ $('stick').onpointerdown=e=>{$('stick').setPointerCapture(e.pointerId);updateSti
 $('stick').onpointermove=e=>{if($('stick').hasPointerCapture(e.pointerId))updateStick(e)}
 function releaseStick(){stick.x=stick.y=0;$('stick').firstElementChild.style.transform=''}
 $('stick').onlostpointercapture=releaseStick
-window.addEventListener('blur',releaseStick)
+function clearInput(){releaseStick();pad.x=pad.y=pad.at=0}
+window.addEventListener('blur',clearInput)
+document.addEventListener('visibilitychange',()=>{clearInput();lastFrameAt=previous=0})
 
 function pauseAR(value){
   send({type:value||preview?'pause':'resume'})
@@ -352,7 +354,7 @@ function home(){
 }
 on('home',home)
 on('sitHere',()=>{sheet.close();requestSeat=false;change('sit')})
-on('stand',()=>{sheet.close();change('idle')})
+on('stand',()=>{sheet.close();stopCompanion();change('idle')})
 on('seat',()=>{
   sheet.close()
   setPreview(false)
@@ -389,7 +391,8 @@ on('reset',()=>{
   send({type:'reset'})
 })
 function onFrame(data){
-  if(!validFrame(data)||preview||busy)return
+  if(preview||busy)return
+  if(!validFrame(data)){lastFrameAt=0;clearInput();return}
   lastFrameAt=performance.now()
   frame=data
   if(pending&&lastFrameAt-pending.started>1800)pending=null
@@ -437,7 +440,7 @@ function stopCompanion(){
   syncCompanion()
 }
 function startCompanion(mode,after=null){
-  if(cast.length!==1||preview||!frame?.anchor||frame.tracking!=='normal'||performance.now()-lastFrameAt>1800||seatAnchor){
+  if(cast.length!==1||preview||!frame?.anchor||!lastFrameAt||frame.tracking!=='normal'||performance.now()-lastFrameAt>1800||seatAnchor){
     return notify('ARで1人を床に配置し、追跡が正常な状態でお試しください')
   }
   if(mode==='follow'&&split)return notify('ゴーグル中は着席して使用してください')
@@ -451,11 +454,12 @@ $('gesture').onchange=()=>gesture=$('gesture').value
 on('nearGesture',()=>{sheet.close();startCompanion('approach',gesture)})
 function controller(data){
   if(data.connected===false){pad.x=pad.y=0;pad.connected=false;return}
-  pad.connected=true;pad.at=performance.now()
+  pad.connected=true
+  if(busy||document.hidden||recording||sheet.open)return clearInput()
   if(Number.isFinite(data.x)&&Number.isFinite(data.y)){
+    pad.at=performance.now()
     pad.x=T.MathUtils.clamp(data.x,-1,1);pad.y=T.MathUtils.clamp(data.y,-1,1)
   }
-  if(busy||document.hidden||recording||sheet.open)return
   switch(data.button){
     case 'south':change('jump');break
     case 'east':stopCompanion();change('idle');break
@@ -481,7 +485,7 @@ on('enter',()=>{
   sheet.close()
   if(innerWidth<innerHeight)return notify('端末を横向きにしてください')
   if(preview&&native||recording)return notify('AR表示で録画を停止してからお試しください')
-  if(native&&(!frame?.anchor||frame.tracking!=='normal'||performance.now()-lastFrameAt>1800))
+  if(native&&(!frame?.anchor||!lastFrameAt||frame.tracking!=='normal'||performance.now()-lastFrameAt>1800))
     return notify('先にARでキャラクターを配置し、追跡が正常になってから開始してください')
   goggles(true)
 })
@@ -544,10 +548,12 @@ function positionCamera(){
 function update(dt){
   const view=camera.matrixWorld.elements
   const yaw=T.MathUtils.degToRad(+$('yaw').value)
-  const activePad=pad.connected&&performance.now()-pad.at<800&&!sheet.open
+  if(sheet.open||recording)clearInput()
+  const activePad=pad.connected&&pad.at>0&&performance.now()-pad.at<800&&!sheet.open
   const touch=Math.hypot(stick.x,stick.y)>.12
   const x=touch?stick.x:activePad?pad.x:0,y=touch?stick.y:activePad?pad.y:0
-  const valid=preview||!!(frame?.anchor&&frame.tracking==='normal'&&performance.now()-lastFrameAt<900)
+  const valid=preview||!!(lastFrameAt&&frame?.anchor&&!!frame.goggles===split&&frame.tracking==='normal'&&performance.now()-lastFrameAt<900)
+  if(!valid)clearInput()
   const walk=valid?stride(x,y,Math.atan2(view[8],view[10])+yaw,run,height,dt):null
   if(walk&&companion!=='off'){companion='off';approachFor=null;syncCompanion()}
   if(!valid&&companion!=='off')stopCompanion()
@@ -604,7 +610,7 @@ function update(dt){
     const external=action==='external'&&!!a.spec.motion
     const preset=$('idleStyle').value
     const style=preset==='auto'?i%6:+preset
-    const gaze=lookAtUser&&valid&&['idle','kiss','pat','walk'].includes(action)?a.root.worldToLocal(new T.Vector3(view[12],view[13],view[14])):null
+    const gaze=lookAtUser&&valid&&['idle','kiss','pat','walk','sit'].includes(action)?a.root.worldToLocal(new T.Vector3(view[12],view[13],view[14])):null
     if(!external)a.driver.pose({action:action==='external'?'idle':action,time:action==='idle'?time+i*.83:time,dt,distance:travel,ai,style,gaze,seat:(seat||floorOffset)/height})
     a.update(dt,external?Math.min(time,a.duration):time,formation!=='original',physics,external)
   }

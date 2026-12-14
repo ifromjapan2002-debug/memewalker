@@ -24,7 +24,9 @@ test('same gait phase at all scales, camera-relative heading and deadzone',()=>{
   assert.equal(stride(.01,0,0,true,1,1),null)
 })
 test('reject truncated and nonfinite matrices',()=>{
-  const view=Array(16).fill(0)
+  const view=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+  assert.ok(!validFrame({view,projection:Array(16).fill(0)}))
+  assert.ok(!validFrame({view:view.with(5,0),projection:view}))
   assert.ok(validFrame({view,projection:view,anchor:null}))
   assert.ok(!validFrame({view,projection:[1]}))
   assert.ok(!validFrame({view,projection:view,anchor:view.with(2,NaN)}))
