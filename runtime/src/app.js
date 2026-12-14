@@ -545,7 +545,8 @@ function update(dt){
   const view=camera.matrixWorld.elements
   const yaw=T.MathUtils.degToRad(+$('yaw').value)
   const activePad=pad.connected&&performance.now()-pad.at<800&&!sheet.open
-  const x=stick.x|| (activePad?pad.x:0),y=stick.y||(activePad?pad.y:0)
+  const touch=Math.hypot(stick.x,stick.y)>.12
+  const x=touch?stick.x:activePad?pad.x:0,y=touch?stick.y:activePad?pad.y:0
   const valid=preview||!!(frame?.anchor&&frame.tracking==='normal'&&performance.now()-lastFrameAt<900)
   const walk=valid?stride(x,y,Math.atan2(view[8],view[10])+yaw,run,height,dt):null
   if(walk&&companion!=='off'){companion='off';approachFor=null;syncCompanion()}

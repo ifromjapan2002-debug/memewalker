@@ -5,6 +5,7 @@ import simd
 import WebKit
 import AVFoundation
 import CoreImage
+import GameController
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {}
@@ -124,6 +125,10 @@ final class WalkerController: UIViewController, ARSessionDelegate {
     private var limitedCount = 0
     private var normal = false
     private var lastEyeFrame: TimeInterval = 0
+    private var controllerClock: CADisplayLink?
+    private var gameButtons = Set<String>()
+    private var lastPadTime: CFTimeInterval = 0
+    private var padActive = false
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
 
@@ -165,10 +170,59 @@ final class WalkerController: UIViewController, ARSessionDelegate {
             self?.event(message, recording: recording)
         }
         loadRenderer()
+        let clock = CADisplayLink(target: self, selector: #selector(pollController(_:)))
+        clock.preferredFramesPerSecond = 30
+        clock.add(to: .main, forMode: .common)
+        controllerClock = clock
+    }
+
+    @objc private func pollController(_ clock: CADisplayLink) {
+        guard ready, view.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil else {
+            if padActive {
+                padActive = false
+                send("controller", ["connected": false])
+            }
+            gameButtons.removeAll()
+            return
+        }
+        guard let pad = GCController.controllers().compactMap({ $0.extendedGamepad }).first else {
+            if padActive {
+                padActive = false
+                send("controller", ["connected": false])
+            }
+            gameButtons.removeAll()
+            return
+        }
+        let buttons: [(String, GCControllerButtonInput)] = [
+            ("south",pad.buttonA), ("east",pad.buttonB), ("west",pad.buttonX), ("north",pad.buttonY),
+            ("left",pad.leftShoulder), ("right",pad.rightShoulder), ("menu",pad.buttonMenu)
+        ]
+        let current = Set(buttons.filter { $0.1.isPressed }.map { $0.0 })
+        let pressed = current.subtracting(gameButtons)
+        gameButtons = current
+        let sx = pad.leftThumbstick.xAxis.value
+        let sy = pad.leftThumbstick.yAxis.value
+        let x = abs(sx) > 0.12 ? sx : pad.dpad.xAxis.value
+        let y = abs(sy) > 0.12 ? sy : pad.dpad.yAxis.value
+        if !padActive || !pressed.isEmpty || clock.timestamp-lastPadTime >= 1.0/15.0 {
+            padActive = true
+            lastPadTime = clock.timestamp
+            var state: [String: Any] = ["connected": true, "x": x, "y": -y]
+            if pressed.isEmpty { send("controller", state) }
+            else {
+                for key in pressed.sorted() {
+                    state["button"] = key
+                    send("controller", state)
+                }
+            }
+        }
     }
 
     func loadRenderer() {
         ready = false
+        gameButtons.removeAll()
+        padActive = false
         analysis = false
         preview.split = false
         web.load(URLRequest(url: BundleHandler.startPage))
@@ -181,6 +235,8 @@ final class WalkerController: UIViewController, ARSessionDelegate {
 
     func suspend() {
         UIApplication.shared.isIdleTimerDisabled = false
+        if padActive { send("controller", ["connected": false]); padActive = false }
+        gameButtons.removeAll()
         if preview.split { setGoggles(false) }
         ar.session.pause()
         running = false

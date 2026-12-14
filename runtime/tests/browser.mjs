@@ -169,7 +169,17 @@ try{
   await page.waitForFunction(()=>commands.filter(c=>c.type==='goggles').at(-1)?.enabled===false)
   assert.ok(await page.isVisible('#hud'))
   assert.deepEqual(await page.evaluate(()=>commands.filter(c=>c.type==='goggles').map(c=>c.enabled)),[true,false,true,true,false])
-  console.log('Simulated Android calls: placement, seated state, hide, record, goggles')
+  // Native controller input must also work with hidden UI and restore it.
+  await page.evaluate(()=>MW.controller({connected:true,x:0,y:0,button:'menu'}))
+  assert.ok(!(await page.isVisible('#hud')))
+  await page.evaluate(()=>MW.controller({connected:true,x:0,y:0,button:'menu'}))
+  assert.ok(await page.isVisible('#hud'))
+  await page.evaluate(()=>MW.controller({connected:true,x:0,y:0,button:'left'}))
+  assert.equal(await page.isChecked('#gaze'),true)
+  await page.evaluate(()=>MW.controller({connected:true,x:0,y:0,button:'west'}))
+  assert.equal(await page.inputValue('#gesture'),'pat')
+  await page.evaluate(()=>MW.controller({connected:false}))
+  console.log('Simulated Android calls: placement, seated state, hide, record, goggles and controller')
   assert.deepEqual(external,[])
   assert.deepEqual(errors,[])
 }finally{await browser.close()}

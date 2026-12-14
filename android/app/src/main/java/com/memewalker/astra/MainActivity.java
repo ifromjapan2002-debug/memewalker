@@ -34,6 +34,66 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     private byte[] exportData;
     private ValueCallback<Uri[]> files;
     private final AtomicBoolean evaluating = new AtomicBoolean();
+    private final android.os.Handler padHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private int padId = -1;
+    private float padX, padY;
+    private final Runnable padHeartbeat = new Runnable() {
+        @Override public void run() {
+            if (!resumed || destroyed) return;
+            if (padId >= 0 && InputDevice.getDevice(padId) == null) resetPad();
+            if (padId >= 0) sendPad(null);
+            padHandler.postDelayed(this, 100);
+        }
+    };
+
+    private void sendPad(String button) {
+        if (!ready || destroyed || web == null) return;
+        String json = "{\"connected\":" + (padId >= 0) + ",\"x\":" + padX +
+                ",\"y\":" + padY + (button == null ? "" : ",\"button\":" + JSONObject.quote(button)) + "}";
+        web.evaluateJavascript("window.MW && window.MW.controller(" + json + ")", null);
+    }
+
+    private void resetPad() {
+        padId = -1; padX = padY = 0;
+        sendPad(null);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            padId = event.getDeviceId();
+            float x = event.getAxisValue(MotionEvent.AXIS_X), y = event.getAxisValue(MotionEvent.AXIS_Y);
+            padX = Math.abs(x) > .12f ? x : event.getAxisValue(MotionEvent.AXIS_HAT_X);
+            padY = Math.abs(y) > .12f ? y : event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            if (!Float.isFinite(padX) || !Float.isFinite(padY)) padX = padY = 0;
+            sendPad(null);
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            String button = switch(event.getKeyCode()) {
+                case KeyEvent.KEYCODE_BUTTON_A -> "south";
+                case KeyEvent.KEYCODE_BUTTON_B -> "east";
+                case KeyEvent.KEYCODE_BUTTON_X -> "west";
+                case KeyEvent.KEYCODE_BUTTON_Y -> "north";
+                case KeyEvent.KEYCODE_BUTTON_L1 -> "left";
+                case KeyEvent.KEYCODE_BUTTON_R1 -> "right";
+                case KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT -> "menu";
+                default -> null;
+            };
+            if (button != null) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    if (padId != event.getDeviceId()) { padX = padY = 0; }
+                    padId = event.getDeviceId();
+                    sendPad(button);
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -316,11 +376,15 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         super.onResume();
         web.onResume();
         resumed = true;
+        padHandler.removeCallbacks(padHeartbeat);
+        padHandler.post(padHeartbeat);
         syncAR();
     }
 
     @Override protected void onPause() {
         resumed = false;
+        padHandler.removeCallbacks(padHeartbeat);
+        resetPad();
         if (goggles) toggleGoggles(false);
         syncAR();
         capture.stop();
@@ -336,6 +400,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        padHandler.removeCallbacks(padHeartbeat);
         capture.close();
         ar.destroy();
         if (files != null) files.onReceiveValue(null);
