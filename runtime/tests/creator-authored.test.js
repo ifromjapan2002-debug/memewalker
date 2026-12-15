@@ -51,3 +51,42 @@ test('authored edits never mutate the source or accumulate on subsequent exports
   assert.ok(source.equals(snapshot))
   assert.deepEqual(first,again)
 })
+
+test('authored front, side and rear hair controls deform actual vertices and rebase only their spring chains',()=>{
+  const {doc:a,bin:ab}=parseAuthored(source)
+  const region={fringeLength:[17,20,23,34,37,40,43],sideLength:[26,30,46,58],backLength:[49,52,55]}
+  const outputs=[]
+  const slice=(bin,view)=>bin.subarray(view.byteOffset||0,(view.byteOffset||0)+view.byteLength)
+  const bytesOf=(j,bin,id)=>slice(bin,j.bufferViews[j.accessors[id].bufferView])
+  for(const [key,roots] of Object.entries(region)){
+    const {doc:b,bin:bb}=parseAuthored(editAuthoredBase({...d,[key]:120},source),true)
+    const changed=new Set()
+    const collect=id=>{changed.add(id);for(const child of a.nodes[id].children||[])collect(child)}
+    for(const root of roots){assert.deepEqual(b.nodes[root],a.nodes[root]);for(const child of a.nodes[root].children||[])collect(child)}
+    for(let i=0;i<a.nodes.length;i++){
+      if(changed.has(i))assert.ok(Math.abs(b.nodes[i].translation[1]-a.nodes[i].translation[1]*1.1)<1e-8)
+      else assert.deepEqual(b.nodes[i],a.nodes[i])
+    }
+    const p=a.meshes[2].primitives[0]
+    const edited=bytesOf(b,bb,p.attributes.POSITION)
+    assert.notDeepEqual(edited,bytesOf(a,ab,p.attributes.POSITION))
+    outputs.push(Buffer.from(edited))
+    assert.deepEqual(b.meshes,a.meshes)
+    assert.deepEqual(b.skins,a.skins)
+    assert.deepEqual(b.extensions.VRM.secondaryAnimation,a.extensions.VRM.secondaryAnimation)
+    for(const m of a.meshes)for(const p of m.primitives)for(const id of [p.indices,p.attributes.TEXCOORD_0,p.attributes.JOINTS_0,p.attributes.WEIGHTS_0]){
+      if(id!==undefined)assert.deepEqual(bytesOf(b,bb,id),bytesOf(a,ab,id))
+    }
+    for(const s of a.skins){
+      const old=bytesOf(a,ab,s.inverseBindMatrices),next=bytesOf(b,bb,s.inverseBindMatrices)
+      const ov=new DataView(old.buffer,old.byteOffset,old.byteLength),nv=new DataView(next.buffer,next.byteOffset,next.byteLength)
+      s.joints.forEach((id,i)=>{
+        if(changed.has(id)){
+          assert.notEqual(nv.getFloat32(i*64+52,true),ov.getFloat32(i*64+52,true))
+          for(let k=0;k<12;k++)assert.equal(nv.getFloat32(i*64+k*4,true),ov.getFloat32(i*64+k*4,true))
+        }else assert.deepEqual(old.subarray(i*64,i*64+64),next.subarray(i*64,i*64+64))
+      })
+    }
+  }
+  assert.ok(!outputs[0].equals(outputs[1])&&!outputs[1].equals(outputs[2])&&!outputs[0].equals(outputs[2]))
+})
