@@ -16,7 +16,15 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
     const result=coordinates(raw)
     for(let i=0;i<3;i++)p.push(result[i]*scale)
     const joint=typeof bone==='function'?bone(raw):bone
-    if(Array.isArray(joint)){
+    if(Array.isArray(joint)&&Array.isArray(joint[0])){
+      const entries=joint.filter(([,w])=>w>1e-8).slice(0,4)
+      const total=entries.reduce((v,[,w])=>v+w,0)
+      if(!total)throw Error('Empty skin weights')
+      for(let i=0;i<4;i++){
+        joints.push(entries[i]?.[0]??0)
+        influence.push((entries[i]?.[1]??0)/total)
+      }
+    }else if(Array.isArray(joint)){
       const [a,b,w]=joint
       // Omit indices for unused channels, including at skin blend endpoints.
       if(w===0||w===1){joints.push(w?b:a,0,0,0);influence.push(1,0,0,0)}

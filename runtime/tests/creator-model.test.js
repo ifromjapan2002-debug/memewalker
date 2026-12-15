@@ -275,7 +275,7 @@ test('independent heroine surfaces and MToon round trip with face expressions',a
   assert.ok(json.extensionsUsed.includes('VRMC_materials_mtoon'))
   const names=['Body','Jacket','Bottom','Socks','Skort','Hair','Face','Wardrobe']
   for(const name of names)assert.ok(json.nodes.some(n=>n.name===name))
-  for(const name of ['Body','Jacket','Bottom','Socks','Skort']){
+  for(const name of ['Jacket','Bottom','Socks','Skort']){
     const node=json.nodes.find(n=>n.name===name),p=json.meshes[node.mesh].primitives[0]
     assert.equal(json.materials[p.material].extensions.VRMC_materials_mtoon.specVersion,'1.0')
     assert.equal(p.attributes.COLOR_0,undefined)
@@ -314,6 +314,7 @@ test('skort shell has closed seams and independently weighted shorts',()=>{
   const edges=new Map()
   for(const f of skirt.triangles)for(let i=0;i<3;i++){const a=f[i],b=f[(i+1)%3],key=[Math.min(a,b),Math.max(a,b)].join(':');edges.set(key,(edges.get(key)||0)+1)}
   assert.ok([...edges.values()].every(n=>n===2))
-  assert.ok(skirt.vertices.some(v=>v.bone[1]===limbs[0].leg&&v.bone[2]>.5))
-  assert.ok(skirt.vertices.some(v=>v.bone[1]===limbs[1].leg&&v.bone[2]>.5))
+  for(const limb of limbs)assert.ok(skirt.vertices.some(v=>v.bone.some(([id,w])=>id===limb.leg&&w>.5)))
+  for(const v of skirt.vertices)near(v.bone.reduce((a,[,w])=>a+w,0),1)
+  assert.ok(skirt.vertices.some(v=>v.bone.filter(([,w])=>w>.1).length===3))
 })

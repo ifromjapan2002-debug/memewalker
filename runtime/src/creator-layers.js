@@ -16,7 +16,7 @@ export function bodyLayers(surface,h,knee,style){
     const n=normals[i],l=Math.hypot(...n)||1
     // Keep skin within jacket/shorts/socks and ease to exposed thighs.
     const y=v.p[1]
-    const inset=skort?.0045*Math.max(smooth((y-shortEnd+.018)/.018),smooth((sockTop+.018-y)/.018)):.0045
+    const inset=skort?.008*Math.max(smooth((y-shortEnd+.018)/.018),smooth((sockTop+.018-y)/.018)):.008
     return {...v,color:style.skin,p:v.p.map((x,j)=>x-inset*n[j]/l)}
   })
   const subset=(filter,color)=>{
@@ -36,7 +36,7 @@ export function bodyLayers(surface,h,knee,style){
 // conservative hem follows the upper-leg weights, with shorts underneath.
 // This is skeletal cloth, not full collision simulation.
 export function pleatedSkort(rows,h,hip,limbs,style){
-  const top=h+.035,end=h-.145,n=96,levels=12
+  const top=h+.035,end=h-.137,n=96,levels=12
   const waistRow=rows.reduce((a,b)=>Math.abs(a[0][1]-top)<Math.abs(b[0][1]-top)?a:b)
   const wx=Math.max(...waistRow.map(v=>Math.abs(v[0])))+.007
   const wz=Math.max(...waistRow.map(v=>Math.abs(v[2]-.008)))+.008
@@ -52,13 +52,16 @@ export function pleatedSkort(rows,h,hip,limbs,style){
       for(let i=0;i<n;i++){
         const a=2*Math.PI*i/n,s=Math.sin(a),c=Math.cos(a)
         // Four samples per pleat: ridge, face, valley, face.
-        const fold=[1,.35,-1,-.35][i%4]*(.001+.008*t)
+        const fold=[1,.35,-1,-.35][i%4]*(.0008+.0045*t)
         const rx=wx+(hemX-wx)*t+fold-(inside?.002:0)
         const rz=wz+(hemZ-wz)*t+fold-(inside?.002:0)
         const p=[s*rx,top+(end-top)*t,c*rz+.008]
-        const limb=limbs.find(l=>l.sign===(s>=0?1:-1))
-        const weight=Math.min(.88,t*t*(.36+.61*Math.abs(s)))
-        ring.push(add(p,[hip,limb.leg,weight],style.jacketColor))
+        const left=limbs.find(l=>l.sign===1).leg,right=limbs.find(l=>l.sign===-1).leg
+        // The front/back center must blend between both thighs rather than
+        // switch bones at the sign of X. This keeps the pleated hem continuous.
+        const u=Math.max(0,Math.min(1,.5+s*1.15)),side=u*u*(3-2*u)
+        const weight=.94*t*t*(3-2*t)
+        ring.push(add(p,[[hip,1-weight],[left,weight*side],[right,weight*(1-side)]],style.jacketColor))
       }
       ;(inside?inner:outer).push(ring)
     }

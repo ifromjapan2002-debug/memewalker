@@ -29,3 +29,7 @@ After reviewing all six rendered views, a second adjustment increased the lower 
 ## Independent body and skort (profile 3)
 
 The opt-in heroine prototype derives a connected skin core and separate Jacket, Bottom, Socks, Skort, Hair, Face and Wardrobe surfaces from shared rig/topology. Body includes separate neck and hand geometry; head, fingers and feet are not yet welded into a single manifold. The core skin is inset beneath clothes with the same weights; exposed thighs retain the core shape. The skort has independently skinned shorts plus a double-wall 24-pleat skirt with hip/thigh weights. No dynamic skirt collision is claimed. The new profile uses standard VRMC_materials_mtoon on solid skin and cloth surfaces; vertex-colored facial and hair details retain glTF PBR because VRM 1.0 MToon ignores vertex colors. Existing saved profile IDs remain unchanged. No third-party assets added.
+
+### Visual review follow-up
+
+The first seven-view render of the separate heroine showed washed-out MToon skin, tiny clothing artifacts at the shoulders, and a ragged skirt hem during sitting. Skin now uses the same vertex-colored PBR path as the face (MToon remains on jacket, shorts, socks and skirt). Covered core vertices have a larger inward clearance. The skirt hem has shallower pleats and a continuous three-bone hip/left thigh/right thigh blend across front and back. This does not guarantee collision-free cloth. Hair locks overlap more closely. The new render must be reviewed before asserting visual improvement.

@@ -59,7 +59,7 @@ function hairstyle(g,head,local,r,s,d){
       const t=k/count, a=Math.abs(t), length=(layered?4.25:3.32)-.28*a+(layered?.12*Math.cos(k*2):0)
       const path=[[t*.37,.49,-.63],[t*.67,.05,-.92],
         [t*.78,-.72,-1.04],[t*.91,-1.72,layered?-1.00:-1.15],
-        [t*1.01,layered?-3.24:-2.65,layered?-.95:-1.27],[t*.91+.045,-length,layered?-.87:-1.19]]
+        [t*1.01,layered?-3.24:-2.65,layered?-.91:-1.27],[t*.91+.045,-length,layered?-.80:-1.19]]
       const [root,mid]=r.spring('longBack'+(k+count)+'_',head,
         [path[2],path[3],path[5]].map(local),s*.10,1.08)
       const weight=([,y])=>y>-.72
@@ -68,7 +68,7 @@ function hairstyle(g,head,local,r,s,d){
       // Shade the actual curved surface rather than attaching highlight strips.
       const tone=([x,y,z])=>mix(shade(base,.72+.07*(k%2===0?1:0)),base,
         clamp(.42+.32*Math.sin((x-t*.85)*8)+.19*Math.cos(y*1.4)+.12*(z+1)))
-      stroke(weight,tone,path,layered?[.085,.17,.18,.16,.11,.003]:[.11,.24,.29,.29,.21,.004],16,30,layered?.62:.78)
+      stroke(weight,tone,path,layered?[.095,.20,.225,.205,.14,.003]:[.11,.24,.29,.29,.21,.004],16,30,layered?.62:.78)
     }
   }
   // Tapered curved locks and thin highlights. The three fringe patterns are
@@ -395,7 +395,8 @@ export function avatarBytes(input){
   const surfaces=[body.finish(),face.finish()]
   if(separate){
     const tone=(surface,color,shadeFactor,shift)=>({...surface,toon:{base:new Color(color).toArray(),shade:shadeFactor,shift}})
-    surfaces.push(tone(layer.body.finish(),d.skin,.76,-.12),tone(layer.jacket.finish(),d.jacketColor,.62,-.08),
+    // Match the existing vertex-colored face under both AR and studio lighting.
+    surfaces.push(layer.body.finish(),tone(layer.jacket.finish(),d.jacketColor,.62,-.08),
       tone(layer.shorts.finish(),navy,.60,-.08),layer.hair.finish())
     if(d.bottom===1)surfaces.push(tone(layer.socks.finish(),navy,.61,-.08),tone(layer.skirt.finish(),d.jacketColor,.62,-.08))
   }
