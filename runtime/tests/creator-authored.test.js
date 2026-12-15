@@ -42,3 +42,12 @@ test('authored preset goes through the normal avatar export path, legacy remains
   const j=JSON.parse(new TextDecoder().decode(legacy.subarray(20,20+v.getUint32(12,true))))
   assert.ok(j.extensions.VRMC_vrm)
 })
+
+test('authored edits never mutate the source or accumulate on subsequent exports',()=>{
+  const snapshot=Buffer.from(source)
+  const first=editAuthoredBase({...d,width:75},source)
+  editAuthoredBase({...d,width:-75},source)
+  const again=editAuthoredBase({...d,width:75},source)
+  assert.ok(source.equals(snapshot))
+  assert.deepEqual(first,again)
+})

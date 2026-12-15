@@ -6,7 +6,9 @@ function base(){
   if(!source){
     const encoded=globalThis.__mwAuthoredBase
     if(typeof encoded!=='string')throw Error('CC0 素体が同梱されていません')
-    source=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
+    const binary=atob(encoded)
+    source=new Uint8Array(binary.length)
+    for(let i=0;i<binary.length;i++)source[i]=binary.charCodeAt(i)
     delete globalThis.__mwAuthoredBase
   }
   return source
@@ -23,7 +25,7 @@ export function parseAuthored(bytes,edited=false){
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
 const neutral={hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff'}
 export function editAuthoredBase(d,bytes=base()){
-  const {doc:j,bin:original}=parseAuthored(bytes),bin=original.slice()
+  const {doc:j,bin:original}=parseAuthored(bytes),bin=new Uint8Array(original)
   const {VRM:vrm}=j.extensions
   // Source has shared accessor arrays across material primitives. Edit each
   // accessor once; keep indices, UVs, skin weights, images and bones intact.
