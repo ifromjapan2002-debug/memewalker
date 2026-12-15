@@ -49,6 +49,8 @@ jobs:
           npm run smoke
           node tests/assets-browser.mjs
           node tests/occlusion-browser.mjs
+          node tests/creator-browser.mjs
+          node tests/social-browser.mjs
   ios:
     needs: runtime
     runs-on: macos-15-intel
@@ -65,7 +67,11 @@ jobs:
           set -euo pipefail
           swiftc Sources/CameraMath.swift Tests/main.swift -o "$RUNNER_TEMP/tests"
           "$RUNNER_TEMP/tests"
-          command -v xcodegen || brew install xcodegen
+          curl -fLsS --retry 3 --max-time 90 -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           xcodebuild -version
           xcodegen generate --spec project.yml
           xcodebuild -project MemeWalker.xcodeproj -scheme MemeWalker -configuration Release \
