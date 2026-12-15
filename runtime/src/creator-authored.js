@@ -1,17 +1,18 @@
 // Direct editing of the pinned CC0 beta VRM. No mesh regeneration.
 // The source is bundled at build time; no runtime network requests.
-let source
-export function setAuthoredBase(bytes){source=bytes}
-function base(){
-  if(!source){
-    const encoded=globalThis.__mwAuthoredBase
+const sources=new Map()
+export function setAuthoredBase(bytes,id=1){sources.set(id,bytes)}
+function base(id=1){
+  if(!sources.has(id)){
+    const key=id===2?'__mwAuthoredMale':'__mwAuthoredBase'
+    const encoded=globalThis[key]
     if(typeof encoded!=='string')throw Error('CC0 素体が同梱されていません')
-    const binary=atob(encoded)
-    source=new Uint8Array(binary.length)
-    for(let i=0;i<binary.length;i++)source[i]=binary.charCodeAt(i)
-    delete globalThis.__mwAuthoredBase
+    const binary=atob(encoded),bytes=new Uint8Array(binary.length)
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i)
+    sources.set(id,bytes)
+    delete globalThis[key]
   }
-  return source
+  return sources.get(id)
 }
 export function parseAuthored(bytes,edited=false){
   const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
@@ -19,7 +20,7 @@ export function parseAuthored(bytes,edited=false){
   const n=v.getUint32(12,true),off=28+n,binLength=v.getUint32(20+n,true)
   if(v.getUint32(16,true)!==0x4e4f534a||v.getUint32(24+n,true)!==0x004e4942||off+binLength!==bytes.length)throw Error('Invalid base chunks')
   const doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+n)))
-  if(doc.extensions?.VRM?.meta?.licenseName!=='CC0'||(!edited&&doc.extensions.VRM.meta.title!=='Sendagaya Shibu'))throw Error('Unverified CC0 base metadata')
+  if(doc.extensions?.VRM?.meta?.licenseName!=='CC0'||(!edited&&!['Sendagaya Shibu','Sakurada Fumiriya'].includes(doc.extensions.VRM.meta.title)))throw Error('Unverified CC0 base metadata')
   return {doc,bin:bytes.subarray(off)}
 }
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
@@ -99,9 +100,10 @@ function editHairLength(j,bin,d){
     })
   }
 }
-export function editAuthoredBase(d,bytes=base()){
+export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
   const {doc:j,bin:original}=parseAuthored(bytes),bin=new Uint8Array(original)
   const {VRM:vrm}=j.extensions
+  const male=vrm.meta.title==='Sakurada Fumiriya',sourceTitle=vrm.meta.title
   // Source has shared accessor arrays across material primitives. Edit each
   // accessor once; keep indices, UVs, skin weights, images and bones intact.
   const face=j.meshes[0],width=1+(d.width??0)*.0004
@@ -129,11 +131,11 @@ export function editAuthoredBase(d,bytes=base()){
     for(const id of positions)edit(id)
     for(const [id,unit] of normals)edit(id,true,unit)
   }
-  editHairLength(j,bin,d)
+  if(!male)editHairLength(j,bin,d)
   // Preserve the original textures and MToon settings, tint only selected
   // materials. White means no tint. The source's second hair material is
   // an accessory/overlay and is intentionally left alone.
-  for(const [key,ids] of Object.entries({hair:[4,14,15],iris:[5],jacketColor:[10,12],trim:[11]})){
+  for(const [key,ids] of Object.entries(male?{hair:[0,14,15,16],iris:[2],jacketColor:[10,12],trim:[11]}:{hair:[4,14,15],iris:[5],jacketColor:[10,12],trim:[11]})){
     if(!d[key]||d[key]===neutral[key])continue
     const c=rgb(d[key])
     for(const id of ids){
@@ -147,7 +149,7 @@ export function editAuthoredBase(d,bytes=base()){
   }
   // A shared scene wrapper scales the entire skeleton and its meshes
   // together, preserving skin-space relationships.
-  const scale=(d.height??162)/100/1.615961288831
+  const scale=(d.height??(male?192:162))/100/(male?1.92155373:1.615961288831)
   if(Math.abs(scale-1)>1e-6){
     const roots=j.scenes[0].nodes
     j.scenes[0].nodes=[j.nodes.length]
@@ -155,7 +157,7 @@ export function editAuthoredBase(d,bytes=base()){
   }
   vrm.meta.title='Meme Walker CC0 base edit'
   vrm.meta.author='pixiv Inc.; edited in Meme Walker'
-  vrm.meta.reference='Sendagaya Shibu / VRoid Studio beta / CC0'
+  vrm.meta.reference=sourceTitle+' / VRoid Studio beta / CC0'
   const json=new TextEncoder().encode(JSON.stringify(j)),n=Math.ceil(json.length/4)*4
   const out=new Uint8Array(28+n+bin.length),v=new DataView(out.buffer)
   for(const [i,x] of [[0,0x46546c67],[4,2],[8,out.length],[12,n],[16,0x4e4f534a],[20+n,bin.length],[24+n,0x004e4942]])v.setUint32(i,x,true)

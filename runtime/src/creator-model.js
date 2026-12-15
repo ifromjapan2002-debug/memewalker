@@ -441,7 +441,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
 
 export function avatarBytes(input){
   const d=settings(input)
-  if(d.assetBase===1)return editAuthoredBase(d)
+  if(d.assetBase===1||d.assetBase===2)return editAuthoredBase(d)
   const scale=d.height/100, r=rig(scale)
   const size=.46/d.heads, center=1-1.13*size, shoulder=center-(d.bodyProfile>=2?1.84:1.465)*size, h=.00451*d.legs
   const local=([x,y,z])=>[x*size,y*size+center,z*size]

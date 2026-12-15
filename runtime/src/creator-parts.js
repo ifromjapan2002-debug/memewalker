@@ -3,7 +3,7 @@
 export const parts = {
   bodyProfile:['従来','自然な人体','一体型','独立素体'],
   faceBasis:['従来の顔','基準メッシュ'],
-  assetBase:['独自生成','CC0 実メッシュ'],
+  assetBase:['独自生成','CC0 実メッシュ','CC0 男性実メッシュ'],
   fringe:['流し','ラウンド','センター'],
   sides:['ショート','揺れる束','三つ編み'],
   back:['ボブ','ツインテール','お団子','ロング'],
@@ -51,6 +51,7 @@ export const presets = [
 // Opt-in asset-based preset; previous preset IDs remain stable.
 presets.push(['基準メッシュ・試作',{...presets[5][1],faceBasis:1,faceShape:-35}])
 presets.push(['CC0 実メッシュ・試作',{...defaults,assetBase:1,height:162,heads:6.6,width:0,hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff'}])
+presets.push(['CC0 男性・試作',{...defaults,assetBase:2,height:185,heads:7,width:0,hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff'}])
 export function settings(raw={}) {
   const out={...defaults}
   for(const [k,[min,max,step]] of Object.entries(bounds)){

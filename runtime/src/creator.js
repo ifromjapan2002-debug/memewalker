@@ -129,7 +129,7 @@ export async function openCreator({count=1,target=0}={}){
     el('measure').textContent=current.height+' cm'
     for(const [key,refresh] of readers)refresh(current[key])
     viewer.update(current)
-    el('random').disabled=current.assetBase===1
+    el('random').disabled=current.assetBase!==0
     if(tab==='base')for(const [i,[,preset]] of presets.entries()){
       const chosen=Object.keys(preset).every(k=>preset[k]===current[k])
       el('preset-'+i).setAttribute('aria-pressed',chosen)
@@ -267,10 +267,11 @@ export async function openCreator({count=1,target=0}={}){
       editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>CC0 実メッシュは旧ベータ版サンプル由来の試作です（VRM 0.x）。独自生成プリセットは VRM 1.0。ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p>'
       presets.forEach(([name,d],i)=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
     }else if(key==='records')showLibrary()
-    else if(session.style.assetBase===1){
-      const available={face:['width'],color:['iris'],hair:['fringeLength','sideLength','backLength','hair'],figure:['height'],outfit:['jacketColor','trim']}
+    else if(session.style.assetBase!==0){
+      const male=session.style.assetBase===2
+      const available={face:['width'],color:['iris'],hair:male?['hair']:['fringeLength','sideLength','backLength','hair'],figure:['height'],outfit:['jacketColor','trim']}
       const note=document.createElement('p')
-      note.textContent='CC0 実メッシュ試作：元のメッシュ・衣装・表情を保持します。髪の長さは前髪・横髪・後ろ髪ごとに調整できます（髪型交換ではありません）。色は元のテクスチャへの色調調整です。'
+      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。髪型・衣装の独立交換は未対応です。色は元のテクスチャへの色調調整です。':'CC0 実メッシュ試作：元のメッシュ・衣装・表情を保持します。髪の長さは前髪・横髪・後ろ髪ごとに調整できます（髪型交換ではありません）。色は元のテクスチャへの色調調整です。'
       editor.append(note)
       for(const k of available[key]||[])field(k)
     }else for(const k of groups[key][1])field(k)

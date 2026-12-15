@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {authoredBytes} from '../creator-asset-build.mjs'
+import {authoredBytes,authoredMaleBytes} from '../creator-asset-build.mjs'
 import {parseAuthored,editAuthoredBase,setAuthoredBase} from '../src/creator-authored.js'
 import {avatarBytes} from '../src/creator-model.js'
 import {presets,settings} from '../src/creator-parts.js'
@@ -89,4 +89,26 @@ test('authored front, side and rear hair controls deform actual vertices and reb
     }
   }
   assert.ok(!outputs[0].equals(outputs[1])&&!outputs[1].equals(outputs[2])&&!outputs[0].equals(outputs[2]))
+})
+
+test('male CC0 preset uses the distinct authored male skeleton and geometry',()=>{
+  const source=authoredMaleBytes(),male=presets.find(([,p])=>p.assetBase===2)[1]
+  const {doc:a,bin:ab}=parseAuthored(source)
+  assert.equal(a.extensions.VRM.meta.title,'Sakurada Fumiriya')
+  assert.equal(a.accessors[a.meshes[1].primitives[0].attributes.POSITION].count,7824)
+  assert.equal(a.accessors[a.meshes[2].primitives[0].attributes.POSITION].count,19198)
+  setAuthoredBase(source,2)
+  const {doc:b,bin:bb}=parseAuthored(avatarBytes(male),true)
+  assert.deepEqual(a.meshes,b.meshes)
+  assert.deepEqual(a.skins,b.skins)
+  assert.deepEqual(a.extensions.VRM.humanoid,b.extensions.VRM.humanoid)
+  assert.deepEqual(a.extensions.VRM.secondaryAnimation,b.extensions.VRM.secondaryAnimation)
+  assert.deepEqual(a.extensions.VRM.blendShapeMaster,b.extensions.VRM.blendShapeMaster)
+  assert.ok(Buffer.from(ab).equals(Buffer.from(bb)))
+  assert.match(b.extensions.VRM.meta.reference,/Sakurada Fumiriya/)
+  const {doc:c}=parseAuthored(avatarBytes({...male,hair:'#936542',iris:'#3270aa',width:50}),true)
+  assert.deepEqual(c.materials[15].pbrMetallicRoughness.baseColorFactor.slice(0,3),[147/255,101/255,66/255])
+  assert.deepEqual(c.materials[2].pbrMetallicRoughness.baseColorFactor.slice(0,3),[50/255,112/255,170/255])
+  assert.deepEqual(c.extensions.VRM.humanoid,a.extensions.VRM.humanoid)
+  assert.equal(parseAuthored(avatarBytes(d),true).doc.accessors[97].count,7796)
 })
