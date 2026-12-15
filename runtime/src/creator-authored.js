@@ -24,6 +24,81 @@ export function parseAuthored(bytes,edited=false){
 }
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
 const neutral={hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff'}
+// The pinned asset has 14 artist-authored spring chains. Classify whole
+// chains by their root, not individual vertices, so neighboring strands
+// retain their original topology and attachment to the scalp.
+const hairRegions={fringeLength:[17,20,23,34,37,40,43],sideLength:[26,30,46,58],backLength:[49,52,55]}
+function editHairLength(j,bin,d){
+  const factors=Object.fromEntries(Object.keys(hairRegions).map(k=>[k,1+Math.max(-30,Math.min(30,(d[k]??100)-100))*.005]))
+  if(Object.values(factors).every(f=>f===1))return
+  const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
+  const accessor=(id,type,component,bytes)=>{
+    const a=j.accessors[id],b=j.bufferViews[a.bufferView]
+    if(a.type!==type||a.componentType!==component||a.sparse||b.buffer!==0)throw Error('Unsupported hair accessor')
+    return {a,start:(b.byteOffset||0)+(a.byteOffset||0),stride:b.byteStride||bytes}
+  }
+  const skin=j.skins[j.nodes[132].skin],ib=accessor(skin.inverseBindMatrices,'MAT4',5126,64)
+  const changes=new Map()
+  // Mesh nodes and the pinned skeleton use identity rotation and scale.
+  // The inverse-bind translation therefore gives the original root height.
+  for(const [key,roots] of Object.entries(hairRegions)){
+    const factor=factors[key]
+    if(factor===1)continue
+    for(const root of roots){
+      const index=skin.joints.indexOf(root)
+      if(index<0||!j.nodes[root].name.startsWith('HairJoint-'))throw Error('Unexpected hair rig')
+      const pivot=-view.getFloat32(ib.start+index*ib.stride+52,true)
+      const walk=(id,delta,first)=>{
+        const node=j.nodes[id],t=node.translation
+        if(!node.name.startsWith('HairJoint-')||!t)throw Error('Unexpected hair chain')
+        const dy=first?0:t[1]*(factor-1)
+        if(!first)node.translation=[t[0],t[1]+dy,t[2]]
+        const total=delta+dy
+        changes.set(id,{factor,pivot,delta:total})
+        for(const child of node.children||[])walk(child,total,false)
+      }
+      walk(root,0,true)
+    }
+  }
+  const mesh=j.meshes[2],attrs=mesh.primitives[0].attributes
+  if(mesh.primitives.some(p=>['POSITION','NORMAL','JOINTS_0','WEIGHTS_0'].some(k=>p.attributes[k]!==attrs[k])))throw Error('Unexpected hair topology')
+  const pos=accessor(attrs.POSITION,'VEC3',5126,12),norm=accessor(attrs.NORMAL,'VEC3',5126,12)
+  const joints=accessor(attrs.JOINTS_0,'VEC4',5123,8),weights=accessor(attrs.WEIGHTS_0,'VEC4',5126,16)
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
+  for(let i=0;i<pos.a.count;i++){
+    const p=pos.start+i*pos.stride,n=norm.start+i*norm.stride
+    const y=view.getFloat32(p+4,true)
+    let dy=0,stretch=1
+    for(let k=0;k<4;k++){
+      const joint=skin.joints[view.getUint16(joints.start+i*joints.stride+k*2,true)]
+      const c=changes.get(joint),w=view.getFloat32(weights.start+i*weights.stride+k*4,true)
+      if(c){dy+=w*(y-c.pivot)*(c.factor-1);stretch+=w*(c.factor-1)}
+    }
+    if(dy||stretch!==1){
+      view.setFloat32(p+4,y+dy,true)
+      // Approximate inverse-transpose for the locally blended axial stretch.
+      const nv=[view.getFloat32(n,true),view.getFloat32(n+4,true)/stretch,view.getFloat32(n+8,true)]
+      const len=Math.hypot(...nv)||1
+      for(let q=0;q<3;q++)view.setFloat32(n+q*4,nv[q]/len,true)
+    }
+    for(let q=0;q<3;q++){const val=view.getFloat32(p+q*4,true);lo[q]=Math.min(lo[q],val);hi[q]=Math.max(hi[q],val)}
+  }
+  pos.a.min=lo;pos.a.max=hi
+  // Rebase every skin sharing the changed bones; otherwise the authored
+  // spring chains would pull the edited vertices out of their rest pose.
+  const done=new Set()
+  for(const s of j.skins){
+    if(done.has(s.inverseBindMatrices))continue
+    done.add(s.inverseBindMatrices)
+    const a=accessor(s.inverseBindMatrices,'MAT4',5126,64)
+    s.joints.forEach((id,i)=>{
+      const dy=changes.get(id)?.delta
+      if(!dy)return
+      const p=a.start+i*a.stride
+      for(let q=0;q<3;q++)view.setFloat32(p+48+q*4,view.getFloat32(p+48+q*4,true)-dy*view.getFloat32(p+16+q*4,true),true)
+    })
+  }
+}
 export function editAuthoredBase(d,bytes=base()){
   const {doc:j,bin:original}=parseAuthored(bytes),bin=new Uint8Array(original)
   const {VRM:vrm}=j.extensions
@@ -54,6 +129,7 @@ export function editAuthoredBase(d,bytes=base()){
     for(const id of positions)edit(id)
     for(const [id,unit] of normals)edit(id,true,unit)
   }
+  editHairLength(j,bin,d)
   // Preserve the original textures and MToon settings, tint only selected
   // materials. White means no tint. The source's second hair material is
   // an accessory/overlay and is intentionally left alone.
