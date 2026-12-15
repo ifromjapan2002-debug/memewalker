@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [development/astra-native]
-    paths: ['.github/workflows/creator-preview.yml', 'runtime/src/creator-*.js', 'runtime/creator-asset-build.mjs']
+    paths: ['.github/workflows/creator-preview.yml', 'runtime/src/creator*.js', 'runtime/src/app.css', 'runtime/creator-asset-build.mjs', 'runtime/assets/**', 'runtime/tests/creator*', 'runtime/package*.json']
 permissions:
   contents: read
 jobs:

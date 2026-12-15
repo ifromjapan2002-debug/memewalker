@@ -16,12 +16,17 @@ function base(id=1){
   return sources.get(id)
 }
 export function parseAuthored(bytes,edited=false){
+  if(!(bytes instanceof Uint8Array)||bytes.byteLength<28)throw Error('Invalid base GLB')
   const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
   if(v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==bytes.length)throw Error('Invalid base GLB')
-  const n=v.getUint32(12,true),off=28+n,binLength=v.getUint32(20+n,true)
-  if(v.getUint32(16,true)!==0x4e4f534a||v.getUint32(24+n,true)!==0x004e4942||off+binLength!==bytes.length)throw Error('Invalid base chunks')
-  const doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+n)))
-  if(doc.extensions?.VRM?.meta?.licenseName!=='CC0'||(!edited&&!['Sendagaya Shibu','Sakurada Fumiriya','Sendagaya Shino'].includes(doc.extensions.VRM.meta.title)))throw Error('Unverified CC0 base metadata')
+  const n=v.getUint32(12,true),off=28+n
+  // Validate chunk bounds before reading the BIN header, even for a truncated GLB.
+  if(n===0||n%4!==0||off>bytes.byteLength||v.getUint32(16,true)!==0x4e4f534a)throw Error('Invalid base chunks')
+  const binLength=v.getUint32(20+n,true)
+  if(binLength%4!==0||v.getUint32(24+n,true)!==0x004e4942||off+binLength!==bytes.length)throw Error('Invalid base chunks')
+  let doc
+  try{doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(20,20+n)))}catch{throw Error('Invalid base JSON')}
+  if(doc?.extensions?.VRM?.meta?.licenseName!=='CC0'||(!edited&&!['Sendagaya Shibu','Sakurada Fumiriya','Sendagaya Shino'].includes(doc.extensions.VRM.meta.title)))throw Error('Unverified CC0 base metadata')
   return {doc,bin:bytes.subarray(off)}
 }
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
@@ -103,6 +108,8 @@ function editHairLength(j,bin,d){
 }
 export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
   const {doc:j,bin:original}=parseAuthored(bytes)
+  // Shino is a part donor, not an editable base: its mesh/material indices differ.
+  if(j.extensions.VRM.meta.title==='Sendagaya Shino')throw Error('Part donor cannot be edited as a base')
   let bin=new Uint8Array(original)
   const {VRM:vrm}=j.extensions
   const male=vrm.meta.title==='Sakurada Fumiriya',sourceTitle=vrm.meta.title

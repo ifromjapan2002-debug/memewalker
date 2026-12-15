@@ -152,3 +152,22 @@ test('CC0 hair and outfit swaps use real donor primitives independently on the s
   assert.ok(result.both.extensions.VRM.secondaryAnimation.boneGroups.some(g=>g.bones.some(id=>result.both.nodes[id].name.startsWith('MW Shino HairJoint-'))))
   assert.deepEqual(parseAuthored(avatarBytes(d),true).doc.meshes,original.meshes)
 })
+
+
+test('malformed authored GLB headers and JSON fail before mesh editing',()=>{
+  for(const n of [0,12,20,27])assert.throws(()=>parseAuthored(source.subarray(0,n)),/Invalid base GLB/)
+  const tiny=new Uint8Array(32),v=new DataView(tiny.buffer)
+  v.setUint32(0,0x46546c67,true);v.setUint32(4,2,true);v.setUint32(8,tiny.length,true)
+  v.setUint32(16,0x4e4f534a,true)
+  for(const n of [0,3,8,0xfffffffc]){
+    v.setUint32(12,n,true)
+    assert.throws(()=>parseAuthored(tiny),/Invalid base chunks/)
+  }
+  v.setUint32(12,4,true);v.setUint32(24,0,true);v.setUint32(28,0x004e4942,true)
+  tiny.set(new TextEncoder().encode('oops'),20)
+  assert.throws(()=>parseAuthored(tiny),/Invalid base JSON/)
+  tiny.set(new TextEncoder().encode('null'),20)
+  assert.throws(()=>parseAuthored(tiny),/Unverified CC0 base metadata/)
+  assert.throws(()=>editAuthoredBase(d,authoredDonorBytes()),/Part donor cannot be edited as a base/)
+  assert.equal(parseAuthored(source).doc.extensions.VRM.meta.title,'Sendagaya Shibu')
+})
