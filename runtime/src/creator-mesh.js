@@ -1,0 +1,191 @@
+import {BufferAttribute,BufferGeometry,Vector3,Color,CatmullRomCurve3} from 'three'
+const tau=Math.PI*2
+const vec=a=>new Vector3(...a)
+const step=(a,b,x)=>Math.min(1,Math.max(0,(x-a)/(b-a)))
+export const shade=(hex,strength)=>new Color(hex).multiplyScalar(strength)
+export const mix=(a,b,t)=>new Color(a).lerp(new Color(b),t)
+
+// Lofted sections share vertices, including at the seam. Their winding is
+// constructed from a tangent and binormal in the part's own coordinates.
+export function meshBuilder(name,scale,targets=[],weights=[]) {
+  const p=[],index=[],colors=[],joints=[],influence=[]
+  const changes=targets.map(()=>[])
+  let coordinates=([x,y,z])=>[x,y,z]
+  let change=null
+  function point(raw,bone,rgb){
+    const result=coordinates(raw)
+    for(let i=0;i<3;i++)p.push(result[i]*scale)
+    const joint=typeof bone==='function'?bone(raw):bone
+    if(Array.isArray(joint)){
+      const [a,b,w]=joint
+      // Omit indices for unused channels, including at skin blend endpoints.
+      if(w===0||w===1){joints.push(w?b:a,0,0,0);influence.push(1,0,0,0)}
+      else{joints.push(a,b,0,0);influence.push(1-w,w,0,0)}
+    }else{joints.push(joint,0,0,0);influence.push(1,0,0,0)}
+    const value=typeof rgb==='function'?rgb(raw):rgb
+    colors.push(Math.min(value.r,1),Math.min(value.g,1),Math.min(value.b,1))
+    const offsets=change?.(raw)
+    for(let k=0;k<changes.length;k++){
+      const d=offsets?.[targets[k]]
+      if(!d){changes[k].push(0,0,0);continue}
+      // Face contours displace the surface itself. Details such as
+      // lashes must follow that displacement without reprojecting it.
+      const to=d.world?result.map((v,i)=>v+(d.world[i]||0)):
+        coordinates(raw.map((v,i)=>v+(d[i]||0)))
+      for(let i=0;i<3;i++)changes[k].push((to[i]-result[i])*scale)
+    }
+  }
+  function surface(bone,color,m,n,sample){
+    const rgb=typeof color==='function'?color:new Color(color)
+    const first=p.length/3
+    for(let j=0;j<=m;j++){
+      for(let i=0;i<n;i++){
+        const a=i*tau/n
+        point(sample(j,Math.sin(a),Math.cos(a)),bone,rgb)
+        if(j===m)continue
+        const k=first+j*n+i,l=first+j*n+(i+1)%n
+        index.push(k,l,k+n,l,l+n,k+n)
+      }
+    }
+  }
+  function ball(bone,color,[x,y,z],[rx,ry=rx,rz=rx],n=14,m=9){
+    surface(bone,color,m,n,(j,s,c)=>{
+      // Tiny cap preserves valid normal vectors at both poles.
+      const a=(j/m-.5)*(Math.PI-.001)
+      const r=Math.cos(a)
+      return [x+rx*s*r,y+Math.sin(a)*ry,z+rz*c*r]
+    })
+  }
+  // rows [y, radiusX, radiusZ, centerZ, centerX], bottom to top.
+  function loft(bone,color,rows,n=24){
+    surface(bone,color,rows.length-1,n,(j,s,c)=>{
+      const [y,w,d,z=0,x=0]=rows[j]
+      return [x+w*s,y,z+d*c]
+    })
+  }
+  function stroke(bone,color,points,radii,n=8,segments=0,ratio=1){
+    const knots=points.map(vec)
+    const count=segments||Math.max(5,points.length*2)
+    const curve=new CatmullRomCurve3(knots)
+    const radiiAt=t=>{
+      if(typeof radii==='number')return radii
+      const a=(radii.length-1)*t,i=Math.floor(a)
+      return radii[i]+((radii[i+1]??radii[i])-radii[i])*(a-i)
+    }
+    const basis=[]
+    for(let i=0;i<=count;i++){
+      const t=i/count,k=curve.getPoint(t),tangent=curve.getTangent(t)
+      let u=i?basis[i-1].u.clone():new Vector3(1,0,0)
+      if(Math.abs(u.dot(tangent))>.95)u=new Vector3(0,1,0)
+      if(Math.abs(u.dot(tangent))>.95)u=new Vector3(0,0,1)
+      const v=new Vector3().crossVectors(u,tangent).normalize()
+      u.crossVectors(tangent,v).normalize()
+      basis.push({k,u,v,r:radiiAt(t)})
+    }
+    surface(bone,color,count,n,(j,s,c)=>{
+      const {k,u,v,r}=basis[j]
+      return [k.x+r*(u.x*s+v.x*c*ratio),k.y+r*(u.y*s+v.y*c*ratio),k.z+r*(u.z*s+v.z*c*ratio)]
+    })
+  }
+  function finish(){
+    const g=new BufferGeometry()
+    const put=(key,a,n,Type=Float32Array)=>g.setAttribute(key,new BufferAttribute(new Type(a),n))
+    put('position',p,3);put('color',colors,3);put('skinIndex',joints,4,Uint16Array);put('skinWeight',influence,4)
+    g.setIndex(index)
+    g.computeVertexNormals()
+    const normals=g.attributes.normal
+    for(let i=0;i<normals.count;i++)if(!normals.getX(i)&&!normals.getY(i)&&!normals.getZ(i))normals.setY(i,1)
+    g.morphTargetsRelative=true
+    g.morphAttributes.position=changes.map(a=>new BufferAttribute(new Float32Array(a),3))
+    return {name,targets,weights,geometry:g}
+  }
+  return {ball,loft,stroke,finish,map:fn=>{coordinates=fn},morph:fn=>{change=fn}}
+}
+
+export function faceParts(surface,head,d,radius){
+  const {loft,ball,stroke,morph}=surface
+  const skin=d.skin,edge=mix(d.hair,'#0c0716',.8)
+  const lip=mix(skin,d.makeup===3?'#aa1239':'#641527',.86)
+  const profile=[
+    [-1,.005,.008,.24],[-.986,.14,.17,.24],[-.922,.32,.35,.2],
+    [-.826,.51,.526,.148],[-.683,.67,.656,.095],[-.53,.77,.748,.065],
+    [-.38,.833,.808,.037],[-.2,.863,.838,.02],[0,.864,.856,0],
+    [.17,.869,.865,-.01],[.37,.844,.83,-.02],[.57,.773,.734,-.025],
+    [.753,.628,.598,-.016],[.896,.421,.4,0],[.962,.19,.18,0],[.99,.001,.001,0]
+  ]
+  const front=(x,y)=>{
+    const i=Math.max(1,profile.findIndex(row=>row[0]>y))
+    const a=profile[i-1],b=profile[i]
+    const q=k=>a[k]+(b[k]-a[k])*step(a[0],b[0],y)
+    return q(3)+q(2)*Math.sqrt(Math.max(0,1-(x/q(1))**2))
+  }
+  const contour=([x,y,z])=>{
+    const jaw=step(-.31,-.97,y)
+    return {width:{world:[x*.076*radius*(1-step(-.16,.53,y))]},
+      jaw:{world:[x*.184*jaw*radius,-.079*jaw*radius]}}
+  }
+  morph(contour)
+  loft(head,([x,y])=>mix(skin,'#b34949',.11*Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)),profile,44)
+  for(const s of [-1,1]){
+    morph(([x,y,z])=>({...contour([x,y,z]),ears:[(x-.837*s)*.34,(y+.237)*.29,z*.29]}))
+    ball(head,skin,[.858*s,-.237,.015],[.109,.173,.105])
+    ball(head,mix(skin,'#ae3e44',.26),[.881*s,-.24,.091],[.058,.09,.036],10,7)
+    const cx=.373*s,cy=-.131
+    const map=([x,y,z])=>[x,y,front(x,y)+z]
+    const patch=(color,x,y,z,w,h,b=0)=>{
+      // Render as curved patches on the facial surface. Each layer is
+      // offset in depth so lashes stay attached to the sclera when blinking.
+      ball(head,color,[x,y,z],[w,h,b||.006],16,7)
+    }
+    const transform=surface.faceMap
+    const face=([x,y,z])=>transform(map([x,y,z]))
+    surface.map(face)
+    morph(contour)
+    if(d.makeup===1){
+      patch(mix(skin,'#fc6b72',.32),s*.531,-.373,.012,.124,.044)
+      for(let k=0;k<3;k++)stroke(head,mix(skin,'#fdffef',.56),
+        [[s*(.48+k*.044),-.39,.022],[s*(.464+k*.044),-.36,.022]],.008,5,2)
+    }
+    if(d.makeup===2){
+      for(let k=0;k<5;k++)ball(head,mix(skin,'#723822',.56),
+        [s*(.358+.059*k),-.368+.031*Math.sin(k*2),.026],[.013,.014,.005],7,4)
+    }
+    const eye=([x,y,z])=>({
+      ...contour([x,y,z]),
+      eyeSize:[(x-cx)*.165,(y-cy)*.19],
+      eyeSpace:[s*.055],angle:[0,(s*x-.375)*.145],blink:[0,(cy-y)*.9,-z-.067],
+      happy:[0,(cy-y)*.18+.044],angry:[0,(s*x-.375)*.23],
+      sad:[0,-(s*x-.375)*.19],surprised:[0,(y-cy)*.095+.01]
+    })
+    // Additive eye-size and expression weights can leave the iris visible
+    // even with a full blink. Retract it and raise a separate closed lid.
+    morph(eye)
+    ball(head,'#fff6ea',[cx,cy,.024],[.202,.172,.021],22,10)
+    ball(head,edge,[cx,cy,.051],[.149,.175,.009],22,10)
+    ball(head,([,y])=>mix(d.iris,'#120b24',.79*step(-.25,.02,y)),[cx,cy,.066],[.127,.149,.009],20,10)
+    ball(head,'#191126',[cx,cy+.025,.082],[.076,.108,.009],16,8)
+    ball(head,'#ffffff',[cx-.053,cy+.084,.096],[.043,.047,.007],10,6)
+    ball(head,'#fff9e6',[cx+.052,cy-.06,.094],[.016,.017,.007],8,5)
+    stroke(head,edge,[[s*.168,-.119,.08],[s*.229,-.008,.085],[s*.36,.047,.085],[s*.51,.015,.081],[s*.56,-.026,.078],[s*.638,.014,.073]],
+      [.004,.013,.023,.026,.028,.002],8,16)
+    stroke(head,edge,[[s*.555,-.05,.067],[s*.586,-.073,.056],[s*.613,-.053,.05]],[.018,.012,.002],7,5)
+    morph(p=>({...eye(p),blink:[0,0,.093]}))
+    stroke(head,edge,[[s*.18,-.129,-.047],[s*.31,-.163,-.047],
+      [s*.475,-.159,-.047],[s*.585,-.103,-.047]],[.003,.018,.019,.003],8,13)
+    morph(([x,y,z])=>({...contour([x,y,z]),brows:[0,.061],angry:[0,.48*(s*x-.37)-.039],sad:[0,-.38*(s*x-.37)],surprised:[0,.069]}))
+    surface.map(face)
+    const by=.168
+    stroke(head,mix(d.hair,'#181224',.45),[[s*.202,by,.036],[s*.35,by+.032,.036],[s*.47,by+.023,.036],[s*.542,by-.02,.036]],
+      [.014,.027,.018,.003],8,10)
+    surface.map(transform)
+  }
+  morph(([x,y,z])=>({...contour([x,y,z]),nose:[x*.45,(y+.337)*.45,(z-.855)*.6]}))
+  ball(head,shade(skin,1.014),[0,-.336,.849],[.048,.047,.047],12,8)
+  const transform=surface.faceMap
+  surface.map(([x,y,z])=>transform([x,y,front(x,y)+z]))
+  morph(([x,y,z])=>({...contour([x,y,z]),lips:[x*.38],happy:[x*.165,.067*Math.abs(x)/.15],sad:[0,-.067*Math.abs(x)/.15],aa:[0,(y+.552)*3],surprised:[0,(y+.552)*1.5]}))
+  stroke(head,lip,[[-.14,-.527,.038],[-.08,-.55,.042],[0,-.558,.044],[.08,-.55,.042],[.14,-.527,.038]],
+    [.007,.015,.017,.015,.007],10,10)
+  ball(head,lip,[0,-.554,.024],[.105,.016,.006],12,5)
+  surface.map(transform)
+}

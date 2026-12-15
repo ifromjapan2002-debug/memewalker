@@ -1,0 +1,55 @@
+// Original temporary modular avatar. All lengths are fractions of standing
+// height until serialization. Part numbers are append-only per category.
+export const parts = {
+  fringe:['流し','ラウンド','センター'],
+  sides:['ショート','揺れる束','三つ編み'],
+  back:['ボブ','ツインテール','お団子'],
+  jacket:['パーカー','ブルゾン','セーラー'],
+  shoes:['スニーカー','ブーツ','ハイカット'],
+  ornament:['なし','星のピン','丸めがね','ヘッドホン'],
+  makeup:['なし','チーク','そばかす','リップ']
+}
+export const bounds = {
+  height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
+  arms:[85,115,1], legs:[88,112,1], build:[78,125,1],
+  width:[-100,100,1], jaw:[-100,100,1], eyeSize:[-100,100,1], eyeSpace:[-100,100,1],
+  angle:[-100,100,1], nose:[-100,100,1], lips:[-100,100,1], brows:[-100,100,1], ears:[-100,100,1]
+}
+export const colors = {
+  skin:['#ffdcbb','#ecb993','#f8cfaf','#d49369','#ae7657','#885745','#633e35'],
+  hair:['#303050','#623453','#ada0c6','#f5b877','#287482','#aa543b','#302520'],
+  iris:['#219ea3','#9071c9','#6a9b57','#266abc','#be7b36','#754339','#f35e6f'],
+  jacketColor:['#128e96','#ed7954','#454882','#ecb443','#ebccdf','#623459','#3d4c67'],
+  trim:['#ffbf5e','#c6faef','#ff876d','#88c4ee','#ffb8c3','#98e49b','#efefea']
+}
+export const defaults = {
+  height:158,heads:4.8,shoulders:100,arms:100,legs:100,build:100,
+  width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
+  skin:colors.skin[0],hair:colors.hair[0],iris:colors.iris[0],jacketColor:colors.jacketColor[0],trim:colors.trim[0],
+  fringe:0,sides:1,back:0,jacket:0,shoes:0,ornament:1,makeup:1
+}
+export const presets = [
+  ['ミント',defaults],
+  ['あんず',{...defaults,hair:'#753f32',iris:'#4b7857',skin:'#d49369',jacketColor:'#e2694d',trim:'#ffcb6e',
+    height:165,heads:5.4,legs:108,brows:54,eyeSize:-27,angle:40,width:-35,sides:0,back:2,fringe:2,jacket:1,shoes:2,ornament:3,makeup:2}],
+  ['すみれ',{...defaults,hair:'#b2a1ce',iris:'#6462ad',skin:'#f8cfaf',jacketColor:'#454882',trim:'#ff9176',
+    height:148,heads:4.3,build:92,eyeSize:22,jaw:-54,angle:-20,sides:2,back:1,fringe:1,jacket:2,shoes:1,ornament:2,makeup:3}]
+]
+export function settings(raw={}) {
+  const out={...defaults}
+  for(const [k,[min,max,step]] of Object.entries(bounds)){
+    const n=raw?.[k]
+    if(Number.isFinite(n))out[k]=+Math.max(min,Math.min(max,Math.round(n/step)*step)).toFixed(2)
+  }
+  for(const [k,list] of Object.entries(parts))if(Number.isInteger(raw?.[k])&&raw[k]>=0&&raw[k]<list.length)out[k]=raw[k]
+  for(const k of Object.keys(colors))if(typeof raw?.[k]==='string'&&/^#[\da-f]{6}$/i.test(raw[k]))out[k]=raw[k]
+  return out
+}
+export function randomStyle(rng=Math.random){
+  const pick=xs=>xs[Math.floor(rng()*xs.length)]
+  const result={}
+  for(const [k,[lo,hi]] of Object.entries(bounds))result[k]=lo+(hi-lo)*(rng()+rng())/2
+  for(const [k,palette] of Object.entries(colors))result[k]=pick(palette)
+  for(const [k,list] of Object.entries(parts))result[k]=Math.floor(rng()*list.length)
+  return settings(result)
+}

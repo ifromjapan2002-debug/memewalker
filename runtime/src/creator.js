@@ -1,0 +1,302 @@
+import {bounds,colors,defaults,parts,presets,randomStyle} from './creator-parts.js'
+import {avatarFile} from './creator-model.js'
+import {preview} from './creator-preview.js'
+import {editSession,library} from './creator-state.js'
+import {style} from './creator-style.js'
+
+const groups={
+  base:['ベース',[]],
+  face:['顔',['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']],
+  color:['肌・瞳',['skin','iris','makeup']],
+  hair:['髪',['fringe','sides','back','hair']],
+  figure:['体型',['height','heads','shoulders','arms','legs','build']],
+  outfit:['服装',['jacket','shoes','ornament','jacketColor','trim']],
+  records:['保存',[]]
+}
+const names={
+  width:'輪郭の幅',jaw:'あごの幅',eyeSize:'目の大きさ',eyeSpace:'目の間隔',angle:'目尻の角度',
+  nose:'鼻の大きさ',lips:'口の幅',brows:'眉の高さ',ears:'耳の大きさ',
+  skin:'肌の色',iris:'瞳の色',makeup:'メイク',fringe:'前髪',sides:'横髪',back:'後ろ髪',hair:'髪色',
+  height:'身長',heads:'頭身',shoulders:'肩幅',arms:'腕の長さ',legs:'脚の長さ',build:'体格',
+  jacket:'衣装',shoes:'靴',ornament:'アクセサリー',jacketColor:'衣装の色',trim:'差し色'
+}
+const controls=`
+<header>
+  <button id="leave">戻る</button><b>キャラ作成</b>
+  <select id="target" aria-label="交代するキャラ"></select>
+  <button id="apply" disabled>適用</button>
+</header>
+<div id="stage">
+  <canvas id="portrait" aria-label="3Dプレビュー。ドラッグで回転、ピンチで拡大"></canvas>
+  <div id="views"><button id="full">全身</button><button id="closeup">顔</button></div>
+  <output id="measure"></output>
+  <input type="range" id="zoom" aria-label="拡大" min="0.72" max="4.1" step="0.01" value="1">
+  <div id="playback">
+    <select id="lighting" aria-label="照明">
+      <option value="0">自然光</option><option value="1">夕暮れ</option><option value="2">夜</option>
+    </select>
+    <select id="emotion" aria-label="表情">
+      <option value="">ふつう</option><option value="happy">笑顔</option><option value="angry">怒り</option>
+      <option value="sad">悲しみ</option><option value="surprised">驚き</option><option value="aa">口を開く</option>
+      <option value="blink">目を閉じる</option>
+    </select>
+    <select id="pose" aria-label="動作">
+      <option value="idle">待機</option><option value="walk">歩く</option><option value="run">走る</option>
+      <option value="sit">座る</option><option value="wave">手を振る</option><option value="clap">拍手</option>
+      <option value="dance">ダンス</option>
+    </select>
+  </div>
+  <span id="progress">更新中…</span><span id="status" role="status" hidden></span>
+</div>
+<section>
+  <nav aria-label="編集項目"></nav>
+  <div id="edit"></div>
+  <footer><button id="undo">元に戻す</button><button id="random">ランダム</button>
+    <button id="reset">初期化</button><button id="keep">保存一覧</button></footer>
+</section>`
+
+function exportFile(file){
+  const name='avatar.vrm'
+  if(window.MW?.native){
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader()
+      reader.onerror=()=>reject(reader.error)
+      reader.onload=()=>{
+        try{
+          window.MW.send({type:'export',name,base64:reader.result.split(',')[1]})
+          resolve()
+        }catch(error){reject(error)}
+      }
+      reader.readAsDataURL(file)
+    })
+  }
+  const link=document.createElement('a')
+  link.download=name
+  link.href=URL.createObjectURL(file)
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+
+// A fresh dialog and WebGL context per editing session. The AR cast is only
+// replaced by the caller, after the user selects a target and chooses Apply.
+export async function openCreator({count=1,target=0}={}){
+  const modal=document.createElement('dialog')
+  modal.id='avatar-creator'
+  modal.setAttribute('aria-label','キャラクター作成')
+  modal.style.cssText='inset:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;padding:0;margin:0;border:0;border-radius:0;background:#112032'
+  const host=document.createElement('div')
+  modal.append(host)
+  const root=host.attachShadow({mode:'open'})
+  root.innerHTML='<style>'+style+'</style><main id="layout">'+controls+'</main>'
+  const el=id=>root.getElementById(id)
+  const editor=el('edit'),tabs=root.querySelector('nav')
+  for(let i=0;i<count;i++)el('target').add(new Option((i+1)+'人目',i))
+  if(Number.isInteger(target)&&target>=0&&target<count)el('target').value=target
+  function button(parent,label,action,id){
+    const b=document.createElement('button')
+    b.textContent=label
+    if(id)b.id=id
+    b.onclick=action
+    parent.append(b)
+    return b
+  }
+  function card(column,record,action,id){
+    const b=button(column,'',action,id)
+    const icon=document.createElement('i'),name=document.createElement('span')
+    const {hair,skin,jacketColor,trim,height,heads}=record.style
+    icon.style.background='linear-gradient(150deg,'+hair+' 35%,'+skin+' 35% 56%,'+jacketColor+' 56% 83%,'+trim+' 83%)'
+    name.textContent=record.name
+    const note=document.createElement('small')
+    note.textContent=height+' cm・'+heads+' 頭身'
+    b.className='card'
+    b.append(icon,name,note)
+    return b
+  }
+  let timer,viewer,records,id=null,title='',tab,result=null
+  function report(message){
+    clearTimeout(timer)
+    el('status').textContent=message
+    el('status').hidden=false
+    timer=setTimeout(()=>el('status').hidden=true,3600)
+  }
+  const session=editSession()
+  const readers=new Map()
+  function update(){
+    const current=session.style
+    el('undo').disabled=!session.canUndo
+    el('measure').textContent=current.height+' cm'
+    for(const [key,refresh] of readers)refresh(current[key])
+    viewer.update(current)
+    if(tab==='base')for(const [i,[,preset]] of presets.entries()){
+      const chosen=Object.keys(preset).every(k=>preset[k]===current[k])
+      el('preset-'+i).setAttribute('aria-pressed',chosen)
+    }
+  }
+  function change(patch,gesture){
+    session.edit(patch,gesture)
+    update()
+  }
+  function field(key){
+    const row=document.createElement('div')
+    const label=document.createElement('label')
+    label.textContent=names[key]
+    row.append(label)
+    editor.append(row)
+    if(key in parts){
+      const choices=document.createElement('div')
+      choices.className=parts[key].length===4?'group pair':'group options'
+      choices.setAttribute('role','group')
+      choices.setAttribute('aria-label',names[key])
+      row.append(choices)
+      const buttons=parts[key].map((name,i)=>button(choices,name,()=>change({[key]:i}),key+'-'+i))
+      readers.set(key,value=>buttons.forEach((b,i)=>{
+        b.classList.toggle('active',i===value)
+        b.setAttribute('aria-pressed',i===value)
+      }))
+      return
+    }
+    const input=document.createElement('input')
+    input.id='edit-'+key
+    label.htmlFor=input.id
+    if(key in bounds){
+      const [min,max,step]=bounds[key]
+      row.className='row'
+      const output=document.createElement('output')
+      input.type='range'
+      input.min=min
+      input.max=max
+      input.step=step
+      row.append(input,output)
+      const unit=key==='height'?' cm':key==='heads'?'':min>0?'%':''
+      readers.set(key,value=>{
+        input.value=value
+        output.value=value+unit
+      })
+    }else{
+      input.type='color'
+      const line=document.createElement('div')
+      line.className='group'
+      row.append(line)
+      const buttons=colors[key].map(color=>{
+        const b=button(line,'',()=>change({[key]:color}))
+        b.style.setProperty('--tone',color)
+        b.className='swatch'
+        b.setAttribute('aria-label',names[key]+' '+color)
+        return b
+      })
+      line.append(input)
+      readers.set(key,value=>{
+        input.value=value
+        buttons.forEach((b,i)=>b.setAttribute('aria-pressed',colors[key][i]===value))
+      })
+    }
+    input.oninput=()=>change({[key]:key in bounds?+input.value:input.value},key)
+    input.onblur=input.onchange=input.onpointercancel=()=>session.end()
+  }
+
+  function showLibrary(){
+    editor.innerHTML=`
+      <div><label for="name">キャラクター名</label>
+        <input type="text" id="name" autocomplete="off" maxlength="32" placeholder="名前をつける">
+        <div class="group"><button id="save">端末に保存</button><button id="copy">複製</button>
+         <button id="remove">削除</button></div>
+      </div>
+      <div class="line"><button id="export">VRM 1.0 書き出し</button><small>試験機能</small></div>
+      <p>再編集には端末に保存したデータを使います。VRMは試作用です。互換性はアプリによって異なります。公開・再配布の前に利用条件を確認してください。</p>
+      <strong>保存したキャラ</strong><div id="library"></div>`
+    el('name').value=title
+    el('name').oninput=e=>{title=e.target.value}
+    if(!records){
+      el('library').textContent='保存領域を開けません。VRMの書き出しは利用できます。'
+      el('save').disabled=true
+    }else if(!records.records.length)el('library').textContent='まだ保存されていません。'
+    if(id!=null)el('save').textContent='上書き保存'
+    el('copy').hidden=el('remove').hidden=id==null
+    function save(duplicate){
+      try{
+        const name=duplicate?title.trim().slice(0,26)+' のコピー':title
+        const record=records.save(duplicate?null:id,name,session.style)
+        id=record.id
+        title=record.name
+        showLibrary()
+        report(duplicate?'複製を開きました':'端末に保存しました')
+      }catch{report('端末に保存できませんでした。空き容量を確認してください。')}
+    }
+    el('save').onclick=()=>save(false)
+    el('copy').onclick=()=>save(true)
+    el('remove').onclick=()=>{
+      const b=el('remove')
+      b.textContent='削除を確定'
+      b.onclick=()=>{
+        try{
+          records.remove(id)
+          id=null
+          showLibrary()
+          report('保存一覧から削除しました')
+        }catch{report('削除できませんでした')}
+      }
+    }
+    el('export').onclick=async()=>{
+      const b=el('export')
+      b.disabled=true
+      try{await exportFile(avatarFile(session.style))}
+      catch{report('VRMの書き出しに失敗しました')}
+      finally{b.disabled=false}
+    }
+    for(const record of records?.records||[]){
+      const b=card(el('library'),record,()=>{
+        title=record.name
+        id=record.id
+        session.load(record)
+        render('records')
+        report('編集する項目を選んでください')
+      },'record-'+record.id)
+      b.setAttribute('aria-pressed',record.id===id)
+    }
+  }
+  function render(key){
+    session.end()
+    tab=key
+    readers.clear()
+    editor.replaceChildren()
+    for(const b of tabs.children)b.setAttribute('aria-current',b.id==='tab-'+tab)
+    if(key==='base'){
+      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、全員の身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p>'
+      presets.forEach(([name,d],i)=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
+    }else if(key==='records')showLibrary()
+    else for(const k of groups[key][1])field(k)
+    editor.scrollTop=0
+    update()
+  }
+  for(const [key,[label]] of Object.entries(groups)){
+    button(tabs,label,()=>{
+      render(key)
+      if(key!=='records')viewer.frameView(['face','color','hair'].includes(key),key==='figure')
+    },'tab-'+key)
+  }
+  el('keep').onclick=()=>render('records')
+  el('undo').onclick=()=>{session.undo();update()}
+  el('reset').onclick=()=>change(defaults)
+  el('random').onclick=()=>change(randomStyle())
+  el('leave').onclick=()=>modal.close()
+  el('apply').onclick=()=>{
+    try{
+      const file=avatarFile(session.style)
+      result={file,height:session.style.height,target:+el('target').value}
+      modal.close()
+    }catch(error){report(error.message)}
+  }
+  document.body.append(modal)
+  try{
+    modal.showModal()
+    try{records=library(window.localStorage)}catch{report('端末の保存領域を開けませんでした。')}
+    viewer=preview(root,report)
+    render('base')
+    await new Promise(resolve=>modal.onclose=resolve)
+    return result
+  }finally{
+    clearTimeout(timer)
+    viewer?.dispose()
+    modal.remove()
+  }
+}

@@ -1,0 +1,118 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {Vector3} from 'three'
+import {loadModel} from '../src/assets.js'
+import {createDriver} from '../src/motion.js'
+import {avatarBytes,avatarFile,features,expressions} from '../src/creator-model.js'
+import {bounds,defaults,presets,settings} from '../src/creator-parts.js'
+import {vmd,vrma} from './assets-fixtures.js'
+
+const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<tol,a+' vs '+b)
+const limit=i=>Object.fromEntries(Object.entries(bounds).map(([key,v])=>[key,v[i]]))
+
+test('VRM export embeds one skin, aligned local buffers and expression targets on the face',()=>{
+  const bytes=avatarBytes(defaults), view=new DataView(bytes.buffer)
+  const read=i=>view.getUint32(i,true)
+  const start=20+read(12)
+  const doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,start)))
+  assert.equal(read(8),bytes.length)
+  assert.equal(read(start),doc.buffers[0].byteLength)
+  assert.equal(start+8+read(start),bytes.length)
+  assert.ok(!doc.buffers[0].uri&&!doc.images)
+  assert.ok(doc.bufferViews.every(v=>v.byteOffset%4===0&&v.byteOffset+v.byteLength<=read(start)))
+  const vrm=doc.extensions.VRMC_vrm
+  assert.equal(vrm.specVersion,'1.0')
+  assert.equal(doc.skins.length,1)
+  const skin=doc.skins[0]
+  assert.equal(doc.accessors[skin.inverseBindMatrices].count,skin.joints.length)
+  assert.ok(Object.values(vrm.humanoid.humanBones).every(b=>skin.joints.includes(b.node)))
+  const surfaces=doc.nodes.filter(n=>n.mesh!=null)
+  assert.deepEqual(surfaces.map(n=>n.name),['Wardrobe','Face'])
+  assert.ok(surfaces.every(n=>n.skin===0))
+  for(const key of expressions){
+    const [{node,index,weight}]=vrm.expressions.preset[key].morphTargetBinds
+    assert.equal(doc.nodes[node],surfaces[1])
+    assert.equal(doc.meshes[surfaces[1].mesh].extras.targetNames[index],key)
+    assert.equal(weight,1)
+  }
+})
+
+test('live facial controls interpolate individual vertices independently of expression weights',async()=>{
+  const actor=await loadModel(avatarFile(defaults))
+  try{
+    const face=actor.root.getObjectByName('Face')
+    const ids=face.morphTargetDictionary, weights=face.morphTargetInfluences
+    const deltas=face.geometry.morphAttributes.position
+    for(const key of features){
+      const index=ids[key],delta=deltas[index]
+      const v=Math.floor(delta.array.findIndex(n=>Math.abs(n)>1e-4)/3)
+      assert.ok(v>=0,key)
+      const pos=t=>{weights[index]=t;return face.getVertexPosition(v,new Vector3())}
+      const low=pos(-1),high=pos(1)
+      assert.ok(low.distanceTo(high)>1e-4,key)
+      near(pos(0).distanceTo(low.lerp(high,.5)),0)
+    }
+    // Ear controls must not move the blush, freckles or eyelashes.
+    const ear=deltas[ids.ears]
+    for(let i=0;i<ear.count;i++)if(ear.getX(i)!==0)
+      assert.ok(Math.abs(face.geometry.attributes.position.getX(i))>.06)
+    // Blinking moves the irises back and brings the closed lids forward.
+    const blink=deltas[ids.blink]
+    assert.ok(blink.array.some((v,i)=>i%3===2&&v>.005))
+    assert.ok(blink.array.some((v,i)=>i%3===2&&v<-.01))
+  }finally{actor.dispose()}
+})
+
+test('extreme proportions, clothing and hair survive re-import, springs, gait and seated playback',async()=>{
+  for(const style of [limit(0),limit(1),presets[2][1]]){
+    const d=settings(style)
+    const actor=await loadModel(avatarFile(d))
+    try{
+      const driver=createDriver(actor)
+      assert.equal(driver.arms,2)
+      assert.equal(driver.legs,2)
+      assert.ok(actor.vrm.springBoneManager.joints.size>=4)
+      const suit=actor.root.getObjectByName('Wardrobe'),face=actor.root.getObjectByName('Face')
+      const {skinIndex,skinWeight,position,color}=suit.geometry.attributes
+      assert.ok(color.array.every(c=>c>=0&&c<=1))
+      near(Math.max(...position.array.filter((v,i)=>i%3===1)),d.height/100,.005)
+      for(let i=0;i<skinIndex.count;i++){
+        let sum=0
+        for(let j=4*i;j<4*i+4;j++){
+          const bone=skinIndex.array[j],weight=skinWeight.array[j]
+          assert.ok(bone<suit.skeleton.bones.length)
+          assert.ok(weight>=0&&weight<=1&&(weight>0||bone===0))
+          sum+=weight
+        }
+        near(sum,1)
+      }
+      for(const action of ['walk','run','sit','dance']){
+        for(let i=0;i<10;i++){
+          driver.pose({action,time:i/30,distance:i/30,dt:1/30,expression:'happy'})
+          actor.update(1/30,i/30,false,true,false)
+        }
+        actor.root.updateMatrixWorld(true)
+        for(const bone of suit.skeleton.bones)assert.ok(bone.matrixWorld.elements.every(Number.isFinite))
+      }
+      assert.ok(face.morphTargetInfluences[face.morphTargetDictionary.happy]>.5)
+      for(const key of features)near(face.morphTargetInfluences[face.morphTargetDictionary[key]],d[key]/100)
+    }finally{actor.dispose()}
+  }
+})
+
+test('creator avatars accept both VMD and VRMA without losing custom facial morphs',async()=>{
+  const d=presets[1][1],actor=await loadModel(avatarFile(d))
+  try{
+    const motion=vmd()
+    for(const i of [54,165])motion.set([0x83,0x5a,0x83,0x93,0x83,0x5e,0x81,0x5b],i) // センター
+    for(const [bytes,ext] of [[motion,'vmd'],[vrma(),'vrma']]){
+      await actor.setMotion(new File([bytes],'sample.'+ext))
+      actor.update(.016,.5,false,true,true)
+      assert.equal(actor.duration,1)
+      const face=actor.root.getObjectByName('Face')
+      near(face.morphTargetInfluences[face.morphTargetDictionary.width],d.width/100)
+      if(ext==='vmd')assert.ok(actor.body.position.x>0)
+      else assert.ok(actor.vrm.humanoid.getNormalizedBoneNode('hips').position.x>0)
+    }
+  }finally{actor.dispose()}
+})

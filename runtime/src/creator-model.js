@@ -1,0 +1,247 @@
+import {settings} from './creator-parts.js'
+import {meshBuilder,faceParts,shade,mix} from './creator-mesh.js'
+import {encodeModel} from './creator-glb.js'
+
+export const features=['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']
+export const expressions=['blink','happy','aa','angry','sad','surprised']
+const clamp=x=>Math.max(0,Math.min(x,1))
+const navy='#272845',ivory='#fff6e7'
+function rig(scale){
+  const nodes=[],bones=[],humanBones={},colliders=[],springs=[]
+  function joint(name,parent,pos,human=true){
+    const id=nodes.length
+    const origin=bones[parent]?.pos||[0,0,0]
+    nodes.push({name,translation:pos.map((v,i)=>(v-origin[i])*scale)})
+    bones.push({pos})
+    if(parent!==null)(nodes[parent].children??=[]).push(id)
+    if(human)humanBones[name]={node:id}
+    return id
+  }
+  function sphere(node,center,radius){
+    const offset=center.map((v,i)=>(v-bones[node].pos[i])*scale)
+    colliders.push({node,shape:{sphere:{offset,radius:radius*scale}}})
+  }
+  // Local chains, with consecutive joints in the same skin as the body.
+  function spring(name,base,points,radius,stiffness){
+    let parent=base
+    const joints=points.map((point,i)=>{
+      parent=joint(name+i,parent,point,false)
+      return {node:parent,hitRadius:radius*scale,gravityPower:.07,dragForce:.38,stiffness}
+    })
+    springs.push({name,center:base,joints,colliderGroups:[0]})
+    return joints.map(j=>j.node)
+  }
+  return {nodes,bones,humanBones,colliders,springs,joint,sphere,spring}
+}
+
+function hairstyle(g,head,local,r,s,d){
+  g.map(local)
+  const {loft,ball,stroke}=g
+  const base=d.hair,shadow=shade(base,.65),light=mix(base,'#b5ccf7',.12)
+  const bob=d.back===0
+  // The cap is open in front so the eyes remain visible over all head widths.
+  loft(head,([x,y])=>mix(shadow,base,clamp(y+1.19)),[
+    [bob?-1.12:-.83,.01,.01,-.46],[bob?-1.05:-.75,bob?.8:.53,.38,-.44],
+    [bob?-.87:-.62,bob?.975:.78,.57,-.39],[-.37,1,.8,-.316],
+    [.05,1.005,.971,-.199],[.37,.973,.938,-.117],[.62,.858,.853,-.089],
+    [.834,.687,.684,-.043],[.969,.512,.52,-.037],[1.075,.251,.26,-.038],[1.112,.003,.003,-.035]
+  ],36)
+  // Tapered curved locks and thin highlights. The three fringe patterns are
+  // separate from the side and back sections.
+  for(let k=-3;k<=3;k++){
+    const t=k/3,x=t*.773
+    const bottom=d.fringe===0?.084+.248*Math.abs(t+.36)-.37*t**4:
+      d.fringe===1?.207+Math.sin(8*t)*.052-.233*t**4:.503-.56*Math.abs(t)
+    const f=d.fringe===0?.26:d.fringe===1?0:Math.sign(t)*-.21
+    const depth=y=>Math.sqrt(Math.max(.04,1-x*x-y*y))
+    const path=[[x*.29+f*.48,.985,.26],[x*.69+f*.57,.779,.524-.16*t*t],
+      [x*.88+f*.31,.547,depth(.55)*.83+.114],[x,bottom+.11,depth(bottom+.11)*.98],[x-f*.4,bottom,depth(bottom)*.971]]
+    stroke(head,k%2===0?base:shade(base,.92),path,[.114,.18,.17,.116,.005],13,16,.78)
+    stroke(head,light,[1,2,3].map(i=>{
+      const [a,b,c]=path[i];return [a-.034,b+.027,c+[0,.111,.135,.081][i]]
+    }),[.003,.021,.002],6,9)
+  }
+  for(const sign of [-1,1]){
+    const a=sign,name=a===1?'L':'R'
+    const length=[.73,1.18,1.49][d.sides],x=.865*a
+    const path=[[x*.73,.685,.39],[x,.367,.406],[x*1.01,-.039,.421],
+      [x*1.02,-length*.61,.45],[x*.952,-length,.472]]
+    let weight=head
+    if(d.sides){
+      const [start,mid]=r.spring('lock'+name,head,[path[2],path[3],path[4]].map(local),s*.08,1.32)
+      weight=([,y])=>y>0?[head,start,clamp(1-y/.29)]:[start,mid,clamp((-y/length-.36)*3)]
+    }
+    stroke(weight,base,path,[.204,.22,.17,.124,.005],14,19,.71)
+    stroke(weight,light,path.map(([u,v,w],i)=>[u+.066*a,v,w+[.096,.142,.122,.076,0][i]]),
+      [.003,.023,.014,.005,.001],6,16)
+    if(d.sides===2){
+      for(let j=0;j<8;j++){
+        const dy=.22-.207*j
+        ball(weight,j%2?base:shadow,[x+(-1)**j*.053,dy,.478],[.119,.167,.114],10,6)
+      }
+      ball(weight,d.trim,[x,-1.28,.478],[.125,.073,.125])
+    }
+    if(d.back===1){
+      const knots=[[a*.765,.45,-.494],[a*1.11,.154,-.64],[a*1.166,-.508,-.709],[a*1.309,-1.285,-.69],[a*1.59,-1.774,-.572]]
+      const [t,m]=r.spring('tail'+name,head,[knots[0],knots[2],knots[4]].map(local),s*.145,.83)
+      const bind=([,y])=>[t,m,clamp((.064-y)/.935)]
+      stroke(bind,base,knots,[.125,.267,.29,.223,.004],16,24)
+      stroke(bind,light,knots.map(([u,v,w],i)=>[u+.086*a,v,w+[0,.241,.276,.202,0][i]]),
+        [.003,.046,.024,.016,.003],7,17)
+      ball(head,d.trim,[a*.899,.357,-.551],[.205,.235,.26])
+    }else if(d.back===2){
+      ball(head,d.trim,[a*.66,.65,-.346],[.3,.32,.329])
+      ball(head,base,[a*.78,.749,-.47],[.379,.361,.379],20,12)
+      stroke(head,light,[[a*.683,1.061,-.299],[a*.896,1.028,-.256],[a*1.044,.883,-.243]],[.002,.023,.002])
+    }
+    if(d.ornament===2){
+      const ring=Array.from({length:17},(_,i)=>[a*.374+.282*Math.sin(i*Math.PI/8),-.125+.26*Math.cos(i*Math.PI/8),1.009])
+      stroke(head,navy,ring,.022,8,32)
+      stroke(head,navy,[[.646*a,-.09,1.01],[a*.814,-.089,.73],[a*.92,-.08,.217]],.021)
+    }else if(d.ornament===3){
+      ball(head,navy,[a*.97,-.182,.092],[.208,.342,.339])
+      ball(head,d.trim,[a*1.079,-.182,.097],[.153,.286,.294])
+      ball(head,ivory,[a*1.187,-.182,.097],[.062,.156,.152])
+    }
+  }
+  if(d.ornament===1){
+    for(let i=0;i<5;i++){
+      const angle=i*Math.PI*.4-.24
+      stroke(head,d.trim,[[.772,.31,.758],[.772+.224*Math.sin(angle),.31+.224*Math.cos(angle),.763]],
+        [.109,.005],10,4)
+    }
+    ball(head,ivory,[.772,.31,.851],[.045,.045,.033])
+  }else if(d.ornament===2)stroke(head,navy,[[-.104,-.12,1.011],[0,-.068,1.026],[.104,-.12,1.011]],.023)
+  else if(d.ornament===3){
+    const arch=Array.from({length:13},(_,i)=>[1.054*Math.sin(i*Math.PI/12-Math.PI/2),1.082*Math.sin(i*Math.PI/12),.095])
+    stroke(head,d.trim,arch,.056,10,30)
+  }
+  g.map(p=>p)
+}
+
+function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
+  const {ball,loft,stroke}=g
+  const b=d.build*.01,build=.5+b*.5,width=d.shoulders*.01
+  const a=.103*width*build,w=.097*build,u=.094*width*build
+  const floor=h-.035,waist=h+.047
+  const coat=d.jacketColor,trim=d.trim,dark=shade(coat,.68)
+  const puff=d.jacket===1, sailor=d.jacket===2
+  const skin=([,v])=>v<waist?[hip,spine,clamp((v-h+.013)/.06)]:[spine,chest,clamp((v-waist)/(y-waist))]
+  ball(hip,navy,[0,h-.005,0],[w,.058,.061])
+  loft(skin,coat,[
+    [floor,.004,.003],[floor+.002,w,.064],[h,w*1.063,.069],[waist,w*(puff?1.13:.967),puff?.071:.062],
+    [(waist+y)/2,u*(puff?1.16:1),.066],[y-.013,u*1.145,.067],
+    [y+.012,u*1.146,.061],[y+.03,u*.81,.046],[y+.039,.028,.034]
+  ],32)
+  loft(skin,dark,[[floor,w*.96,.064],[floor+.004,w*1.03,.067],[floor+.022,w*1.064,.07]],32)
+  loft(skin,trim,[[floor+.011,w*1.06,.07],[floor+.015,w*1.075,.071]],32)
+  stroke(neck,d.skin,[[0,y+.007,0],[0,headY,0]],.033,18)
+  if(!puff&&!sailor)ball(chest,dark,[0,y+.008,-.055],[u*.96,.052,.051])
+  loft(chest,sailor?ivory:dark,[[y+.015,.069,.054],[y+.035,.06,.045],[y+.052,.045,.039]],24)
+  if(puff){
+    stroke(skin,ivory,[[0,floor,.068],[0,waist,.072],[0,(waist+y)/2,.068],[0,y,.065],[0,y+.04,.046]],.0025)
+    ball(chest,trim,[0,y-.014,.068],[.005,.01,.004])
+  }else{
+    for(const a of [-1,1]){
+      const end=sailor?y-.044:y-.047
+      stroke(skin,ivory,[[a*(sailor?.069:.023),y+.03,.036],[a*(sailor?.043:.021),y,.062],
+        [a*(sailor?.008:.024),end,.068]],sailor?.013:.0027)
+      if(!sailor)ball(chest,trim,[a*.024,end,.068],[.004,.006,.004])
+    }
+    if(sailor){
+      ball(chest,trim,[0,y-.036,.078],[.014,.013,.008])
+      stroke(skin,trim,[[0,y-.032,.076],[.007,y-.063,.08],[0,y-.092,.075]],[.006,.013,.002])
+    }
+  }
+  for(const sign of [-1,1]){
+    stroke(skin,dark,[[sign*w*.33,waist-.017,.067],[sign*w*.63,h+.004,.058],
+      [sign*w*.813,h-.006,.047]],.005)
+  }
+  // Embroidered compass sits on the chest with a contrasting inset.
+  if(!sailor){
+    const x=u*.58,v=y-.033
+    ball(chest,dark,[x,v,.057],[.024,.024,.008],16,7)
+    ball(chest,ivory,[x,v,.062],[.022,.022,.006],16,7)
+    for(let j=0;j<4;j++){
+      const t=j*Math.PI/2+.23
+      stroke(chest,j%2?coat:trim,[[x,v,.069],[x+Math.sin(t)*.018,v+Math.cos(t)*.018,.069]],
+        [.007,.0001],8,4)
+    }
+  }
+  // Two short hanging fabric tabs use separate spring chains. Their roots
+  // follow the upper torso and their tips can move independently.
+  for(const a of [-1,1]){
+    const name=a===1?'left':'right'
+    const knots=[[a*.027,y+.011,-.05],[a*.047,y-.063,-.098],[a*.05,y-.127,-.104]]
+    const [start,mid]=r.spring('ribbon'+name,chest,knots,.005,1.4)
+    const tie=([,v])=>[start,mid,clamp((y-v-.043)*24)]
+    stroke(tie,a===1?trim:ivory,knots,[.009,.012,.012],10,10,.32)
+    ball(tie,dark,knots[2],[.013,.007,.006],10,5)
+  }
+  for(const sign of [-1,1]){
+    const name=sign===1?'left':'right'
+    const joint=(part,parent,pos)=>r.joint(name+part,parent,pos)
+    const p=(x,v=y,z=0)=>[sign*x,v,z]
+    const elbow=a+d.arms*.00151, wrist=elbow+d.arms*.00136
+    const arm=joint('UpperArm',chest,p(a)),lower=joint('LowerArm',arm,p(elbow)),hand=joint('Hand',lower,p(wrist))
+    const armWeight=([x])=>[arm,lower,clamp((Math.abs(x)-elbow+.034)/.068)]
+    const sleeve=(start,end,size,color,weight=armWeight)=>stroke(weight,color,[p(start),p(end)],size,18,10)
+    ball(arm,coat,p(a),[.043*build,.039*build,.042*build],16,10)
+    sleeve(a,wrist-.014,[.043*build,.041*build,.034*build,puff?.042:.034,.029],coat)
+    sleeve(a+.047,a+.071,.043*build,sailor?ivory:trim,arm)
+    sleeve(a+.079,a+.086,.042*build,ivory,arm)
+    sleeve(wrist-.035,wrist+.002,[.033,.029,.025],dark,lower)
+    sleeve(wrist-.016,wrist-.009,.03,trim,lower)
+    ball(hand,d.skin,p(wrist+.023),[.041,.02,.028])
+    // Opposed thumb and individual rounded fingertips.
+    ball(hand,d.skin,p(wrist+.029,y-.008,.022),[.024,.012,.014])
+    for(let i=0;i<4;i++)ball(hand,d.skin,p(wrist+.053-(i-1.5)**2*.003,y+.002,(i-1.5)*.0125),[.018,.012,.007],8,6)
+    const x=.048*build,ankle=.052,knee=(h+ankle)*.486
+    const leg=joint('UpperLeg',hip,p(x,h)),shin=joint('LowerLeg',leg,p(x,knee,.006)),foot=joint('Foot',shin,p(x,ankle))
+    joint('Toes',foot,p(x,.021,.086))
+    // Keep the top of the trousers under the jacket at large build and on
+    // taking a step. Blend through the hip before the knee/ankle weights.
+    const limb=([,v])=>v>h-.053?[hip,leg,clamp((h-v)/.053)]:[leg,shin,clamp((knee-v+.039)/.078)]
+    const legPath=[p(x,h+.013),p(x,h-.09),p(x,knee,.006),p(x,(knee+ankle)*.5),p(x,ankle)]
+    stroke(limb,navy,legPath,[.041*build,.045*build,.036*build,(puff?.04:.032)*build,.024],20,24,1.06)
+    const top=[.078,.16,.106][d.shoes]
+    const shoe=d.shoes===1?navy:ivory
+    loft(shin,d.shoes===1?dark:ivory,[[.034,.031,.033,0,sign*x],[top*.9,.039*build,.041,0,sign*x],
+      [top,.04*build,.042,0,sign*x],[top+.002,.021,.024,0,sign*x]],20)
+    loft(shin,trim,[[top-.014,.04*build,.042,0,sign*x],[top-.006,.041*build,.043,0,sign*x]],20)
+    loft(foot,shoe,[[.008,.04,.079,.035,sign*x],[.022,.043,.082,.035,sign*x],[.043,.04,.075,.03,sign*x],
+      [.063,.035,.053,.014,sign*x],[.071,.031,.039,.004,sign*x],[.072,.014,.014,.002,sign*x]],24)
+    loft(foot,d.shoes===1?navy:dark,[[0,.001,.001,.035,sign*x],[0,.042,.078,.035,sign*x],
+      [.006,.044,.082,.035,sign*x],[.017,.044,.082,.035,sign*x]],24)
+    for(let j=0;j<2;j++){
+      const v=.061-j*.005,z=.066+j*.013
+      stroke(foot,j===0?coat:trim,[p(x-.027,v-.011,z),p(x,v,z),p(x+.027,v-.011,z)],.004)
+    }
+  }
+}
+
+export function avatarBytes(input){
+  const d=settings(input), scale=d.height/100, r=rig(scale)
+  const size=.46/d.heads, center=1-1.13*size, shoulder=center-1.465*size, h=.00451*d.legs
+  const local=([x,y,z])=>[x*size,y*size+center,z*size]
+  const hip=r.joint('hips',null,[0,h,0])
+  const spine=r.joint('spine',hip,[0,h+(shoulder-h)*.34,0])
+  const chest=r.joint('chest',spine,[0,h+(shoulder-h)*.72,0])
+  const neck=r.joint('neck',chest,[0,shoulder+.031,0])
+  const head=r.joint('head',neck,local([0,-.62,0]))
+  r.sphere(head,local([0,0,0]),size*.806)
+  r.sphere(chest,[0,shoulder-.044,0],.071)
+  const body=meshBuilder('Wardrobe',scale)
+  outfit(body,r,d,neck,hip,spine,chest,h,shoulder,center-.62*size)
+  hairstyle(body,head,local,r,size,d)
+  const face=meshBuilder('Face',scale,[...features,...expressions],
+    [...features.map(k=>d[k]/100),...expressions.map(()=>0)])
+  face.faceMap=local
+  face.map(local)
+  faceParts(face,head,d,size)
+  return encodeModel({...r,scale,surfaces:[body.finish(),face.finish()],expressions})
+}
+
+export function avatarFile(input){
+  return new File([avatarBytes(input)],'my-avatar.vrm',{type:'model/gltf-binary'})
+}
