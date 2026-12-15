@@ -6,14 +6,16 @@ import {style} from './creator-style.js'
 
 const groups={
   base:['ベース',[]],
-  face:['顔',['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']],
+  face:['顔',['faceBasis','faceShape','width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']],
   color:['肌・瞳',['skin','iris','makeup']],
-  hair:['髪',['fringe','sides','back','hair']],
+  hair:['髪',['fringe','fringeLength','sides','sideLength','back','backLength','backVolume','hair']],
   figure:['体型',['bodyProfile','height','heads','shoulders','arms','legs','build','chestFit','waistFit','hipFit']],
-  outfit:['服装',['jacket','bottom','shoes','ornament','jacketColor','trim']],
+  outfit:['服装',['jacket','bottom','skirtLength','shoes','ornament','jacketColor','trim']],
   records:['保存',[]]
 }
 const names={
+  faceBasis:'基準形状（独立素体）',faceShape:'卵型 ↔ 丸型（基準メッシュ）',
+  fringeLength:'前髪の長さ（独立素体）',sideLength:'横髪の長さ（独立素体・ショート/毛束）',backLength:'後ろ髪の長さ（独立素体・ロング）',backVolume:'後ろ髪の広がり（独立素体・ロング）',skirtLength:'スカート丈（独立素体）',
   width:'輪郭の幅',jaw:'あごの幅',eyeSize:'目の大きさ',eyeSpace:'目の間隔',angle:'目尻の角度',
   nose:'鼻の大きさ',lips:'口の幅',brows:'眉の高さ',ears:'耳の大きさ',
   skin:'肌の色',iris:'瞳の色',makeup:'メイク',fringe:'前髪',sides:'横髪',back:'後ろ髪',hair:'髪色',

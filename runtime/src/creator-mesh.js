@@ -1,5 +1,6 @@
 import {BufferAttribute,BufferGeometry,Vector3,Color,CatmullRomCurve3} from 'three'
 import {bakeCreatorAtlas} from './creator-texture.js'
+import {headBasis,basisRelief,shapeHead} from './creator-head-asset.js'
 const tau=Math.PI*2
 const vec=a=>new Vector3(...a)
 const step=(a,b,x)=>Math.min(1,Math.max(0,(x-a)/(b-a)))
@@ -169,7 +170,7 @@ export function faceParts(surface,head,d,radius){
     [.17,.869,.865,-.01],[.37,.844,.83,-.02],[.57,.773,.734,-.025],
     [.753,.628,.598,-.016],[.896,.421,.4,0],[.962,.19,.18,0],[.99,.001,.001,0]
   ]
-  const refined=d.bodyProfile===3
+  const refined=d.bodyProfile===3,asset=refined&&d.faceBasis===1
   if(refined){
     // Adult anime head: independent jaw, chin, mouth and brow sections.
     // Keep the cranial envelope compatible with existing hair and eye controls.
@@ -224,28 +225,40 @@ export function faceParts(surface,head,d,radius){
     const [,w,d,z]=rowAt(y)
     const depth=Math.sqrt(Math.max(0,1-(x/w)**2))
     // Place details on the same attenuated relief used by the skull mesh.
-    return z+d*depth+(refined?step(0,.6,depth)*nose(x,y)+step(0,.55,depth)*relief(x,y):nose(x,y)+relief(x,y))
+    return z+d*depth+(refined?step(0,.6,depth)*nose(x,y)+step(0,.55,depth)*(relief(x,y)+(asset?basisRelief(x,y):0)):nose(x,y)+relief(x,y))
   }
   const contour=([x,y,z])=>{
     const jaw=step(-.31,-.97,y)
     return {width:{world:[x*.076*radius*(1-step(-.16,.53,y))]},
       jaw:{world:[x*.184*jaw*radius,-.079*jaw*radius]}}
   }
-  const transformHead=surface.faceMap
+  const transformHead=asset?(p=>surface.faceMap(shapeHead(p,d.faceShape))):surface.faceMap
   const noseWeight=([x,y,z])=>{
     const [, ,depth,centerZ]=rowAt(y)
     return step(0,.6,(z-centerZ)/Math.max(.001,depth))*nose(x,y)
   }
   surface.map(p=>transformHead([p[0],p[1],p[2]+noseWeight(p)+step(0,.55,(p[2]-rowAt(p[1])[3])/Math.max(.001,rowAt(p[1])[2]))*relief(p[0],p[1])]))
   morph(p=>({...contour(p),nose:{world:[0,0,noseWeight(p)*radius*.55]}}))
-  loft(head,([x,y,z])=>{
+  const faceColor=([x,y,z])=>{
     const cheek=Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)
     if(!refined)return mix(skin,'#b34949',.11*cheek)
     const front=step(.18,.65,z),noseTint=Math.exp(-((x/.15)**2)-(((y+.34)/.095)**2))
     const lipTint=Math.exp(-((x/.19)**2)-(((y+.54)/.09)**2))
     const tint=front*((d.makeup===1?.20:.082)*cheek+.055*noseTint+.022*lipTint)
     return mix(skin,'#be6258',Math.min(.27,tint))
-  },smoothProfile,88)
+  }
+  if(asset){
+    // Fixed vertices and connectivity from the offline asset. Existing face
+    // morph controls are applied to these same vertices, never remeshed.
+    surface.map(transformHead)
+    const vertices=[],triangles=[]
+    for(let i=0;i<headBasis.positions.length;i+=3){
+      const p=Array.from(headBasis.positions.subarray(i,i+3))
+      vertices.push({p,bone:head,color:faceColor(p)})
+    }
+    for(let i=0;i<headBasis.indices.length;i+=3)triangles.push(Array.from(headBasis.indices.subarray(i,i+3)))
+    surface.indexed(vertices,triangles)
+  }else loft(head,faceColor,smoothProfile,88)
   surface.map(transformHead)
   for(const s of [-1,1]){
     morph(([x,y,z])=>({...contour([x,y,z]),ears:[(x-.837*s)*.34,(y+.237)*.29,z*.29]}))
@@ -258,7 +271,7 @@ export function faceParts(surface,head,d,radius){
       // offset in depth so lashes stay attached to the sclera when blinking.
       ball(head,color,[x,y,z],[w,h,b||.006],16,7)
     }
-    const transform=surface.faceMap
+    const transform=transformHead
     const face=([x,y,z])=>transform(map([x,y,z]))
     surface.map(face)
     morph(contour)
@@ -363,7 +376,7 @@ export function faceParts(surface,head,d,radius){
       [.014,.027,.018,.003],8,10)
     surface.map(transform)
   }
-  const transform=surface.faceMap
+  const transform=transformHead
   surface.map(([x,y,z])=>transform([x,y,front(x,y)+z]))
   morph(([x,y,z])=>({...contour([x,y,z]),lips:[x*.38],happy:[x*.165,.067*Math.abs(x)/.15],sad:[0,-.067*Math.abs(x)/.15],aa:[0,(y+.552)*3],surprised:[0,(y+.552)*1.5]}))
   if(refined){

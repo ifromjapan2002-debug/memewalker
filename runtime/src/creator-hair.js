@@ -1,6 +1,6 @@
 // Original continuous scalp-to-hem topology. The crown and rear drape
 // share the same boundary vertices, with no separately overlaid rear cap.
-export function rearHair(head,chest,base,shade,mix){
+export function rearHair(head,chest,base,shade,mix,style={}){
   const n=96, crown=24, length=40, start=21, end=75
   const vertices=[],triangles=[],rings=[]
   const clamp=t=>Math.max(0,Math.min(1,t))
@@ -40,10 +40,10 @@ export function rearHair(head,chest,base,shade,mix){
     for(let i=start;i<=end;i++){
       const a=i*tau/n,u=(i-start)/(end-start)*2-1,s=Math.sin(a),c=Math.cos(a)
       const root=roots[i-start],f=smooth(t/.30)
-      const hem=-4.24+.42*Math.abs(u)+.19*Math.sin(u*5.1+.6)+.12*Math.sin(u*19+.8)
+      const hem=(-4.24+.42*Math.abs(u)+.19*Math.sin(u*5.1+.6)+.12*Math.sin(u*19+.8))*(style.backLength??100)/100
       const y=root[1]+(hem-root[1])*t
       const wave=.034*Math.sin(a*15+y*.54)+.012*Math.sin(a*31-y*.45)
-      const tx=s*(1.24+.09*Math.sin(Math.PI*t)+wave)+.04*Math.sin(t*4)
+      const tx=s*(1.24+.09*Math.sin(Math.PI*t)+wave)*((style.backVolume??100)/100)+.04*Math.sin(t*4)
       const tz=-.81-.48*Math.max(0,-c)-wave+.07*Math.sin(t*4+u*2)
       const p=[root[0]+(tx-root[0])*f,y,root[2]+(tz-root[2])*f]
       ring.push(add(p,[head,chest,.88*smooth((-y-.45)/2.25)],contour(a,y,t),[i/n,.68*(1-t),1]))
@@ -90,7 +90,8 @@ export function frontFringe(head,base,shade,mix,style){
       // tip is longer and gently rounded; adjacent locks never form cracks.
       const left=k===0?tips[k]+.075:Math.max(tips[k-1],tips[k])+.078;
       const right=k===tips.length-1?tips[k]+.075:Math.max(tips[k],tips[k+1])+.078;
-      const hem=f<.62?left+(tips[k]-left)*Math.pow(f/.62,.84):tips[k]+(right-tips[k])*Math.pow((f-.62)/.38,.72);
+      const baseHem=f<.62?left+(tips[k]-left)*Math.pow(f/.62,.84):tips[k]+(right-tips[k])*Math.pow((f-.62)/.38,.72);
+      const hem=Math.max(.015,baseHem-((style.fringeLength??100)-100)*.0025);
       const root=.29+.07*a;
       const polar=root+(Math.acos(hem/1.105)-root)*t;
       const sweep=kind===0?-.13*(1-t)+.22*Math.sin(Math.PI*t)*(1-.55*a):

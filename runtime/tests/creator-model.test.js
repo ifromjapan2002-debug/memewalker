@@ -528,3 +528,36 @@ test('seated drape relaxes pleats while keeping the paired fabric walls aligned'
     assert.deepEqual(seatedSkortOffset(p,h,a,.0075),seatedSkortOffset(inner,h,a,.0075))
   }
 })
+
+import {headBasis,shapeHead,basisRelief} from '../src/creator-head-asset.js'
+test('CC0-derived fixed head template has stable topology and nonzero signed shape deltas',()=>{
+  const {positions,indices}=headBasis
+  assert.ok(positions.length/3>5000&&positions.length/3<10000)
+  assert.ok(positions.every(Number.isFinite)&&indices.every(i=>i<positions.length/3))
+  const p=[.43,-.53,.74]
+  assert.deepEqual(shapeHead(p,0),p)
+  assert.notDeepEqual(shapeHead(p,-100),shapeHead(p,100))
+  assert.ok(Math.abs(basisRelief(.45,-.30))>.00001)
+  assert.ok(shapeHead(p,100).every(Number.isFinite))
+})
+test('new basis preset retains existing face controls and changes its fixed mesh with shape blending',async()=>{
+  const d=presets[6][1]
+  assert.equal(settings({}).faceBasis,0)
+  const a=await loadModel(avatarFile({...d,faceShape:-100})),b=await loadModel(avatarFile({...d,faceShape:100}))
+  try{
+    const f=a.root.getObjectByName('Face'),g=b.root.getObjectByName('Face')
+    assert.equal(f.geometry.attributes.position.count,g.geometry.attributes.position.count)
+    assert.deepEqual(f.geometry.index.array,g.geometry.index.array)
+    assert.notDeepEqual(f.geometry.attributes.position.array,g.geometry.attributes.position.array)
+    for(const key of [...features,...expressions])assert.ok(f.morphTargetDictionary[key]>=0)
+  }finally{a.dispose();b.dispose()}
+})
+test('hair length and volume controls change geometry without changing topology',()=>{
+  const a=rearHair(0,1,'#e6b66c',shade,mix,{backLength:70,backVolume:85}),b=rearHair(0,1,'#e6b66c',shade,mix,{backLength:130,backVolume:120})
+  assert.deepEqual(a.triangles,b.triangles)
+  assert.ok(Math.min(...a.vertices.map(v=>v.p[1]))>Math.min(...b.vertices.map(v=>v.p[1])))
+  assert.ok(Math.max(...a.vertices.map(v=>Math.abs(v.p[0])))<Math.max(...b.vertices.map(v=>Math.abs(v.p[0]))))
+  const s=frontFringe(0,'#e6b66c',shade,mix,{fringe:0,fringeLength:80}),l=frontFringe(0,'#e6b66c',shade,mix,{fringe:0,fringeLength:120})
+  assert.deepEqual(s.triangles,l.triangles)
+  assert.ok(s.vertices[24*85+42].p[1]>l.vertices[24*85+42].p[1])
+})

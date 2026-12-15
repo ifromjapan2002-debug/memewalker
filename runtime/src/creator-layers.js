@@ -36,7 +36,7 @@ export function bodyLayers(surface,h,knee,style){
 // conservative hem follows the upper-leg weights, with shorts underneath.
 // This is skeletal cloth, not full collision simulation.
 export function pleatedSkort(rows,h,hip,limbs,style){
-  const top=h+.035,end=h-.119,n=96,levels=16
+  const top=h+.035,end=h-.119*(style.skirtLength??100)/100,n=96,levels=16
   const waistRow=rows.reduce((a,b)=>Math.abs(a[0][1]-top)<Math.abs(b[0][1]-top)?a:b)
   const wx=Math.max(...waistRow.map(v=>Math.abs(v[0])))+.007
   const wz=Math.max(...waistRow.map(v=>Math.abs(v[2]-.008)))+.008
@@ -63,7 +63,7 @@ export function pleatedSkort(rows,h,hip,limbs,style){
         // Front follows the thighs; back drapes primarily from the pelvis.
         const weight=(.40+.50*Math.max(0,c)+.16*Math.abs(s))*t*(2-t)
         const id=add(p,[[hip,1-weight],[left,weight*side],[right,weight*(1-side)]],style.jacketColor)
-        vertices[id].sitDrape=seatedSkortOffset(p,h,a,fold)
+        vertices[id].sitDrape=seatedSkortOffset(p,h,a,fold,top-end)
         ring.push(id)
       }
       ;(inside?inner:outer).push(ring)
@@ -86,8 +86,8 @@ export function pleatedSkort(rows,h,hip,limbs,style){
 // Pose-space corrective shape in the original bind coordinates. Extend the
 // front over the lap, release the sides, and tuck the back toward the seat.
 // The inner and outer wall receive the same continuous field.
-export function seatedSkortOffset([x,y,z],h,a=Math.atan2(x,z-.008),fold=0){
-  const t=Math.max(0,Math.min(1,(h+.035-y)/.154))
+export function seatedSkortOffset([x,y,z],h,a=Math.atan2(x,z-.008),fold=0,length=.154){
+  const t=Math.max(0,Math.min(1,(h+.035-y)/length))
   const e=t*t*(3-2*t),s=Math.sin(a),c=Math.cos(a)
   const front=Math.max(0,c),back=Math.max(0,-c)
   // Release 80% of the accordion depth over the lap. Both cloth walls use

@@ -55,7 +55,7 @@ function hairstyle(g,head,local,r,s,d,chest){
   // of the cap without placing flat sheets over the face. Each lock shares
   // the normal humanoid skin and has its own short spring chain.
   if(d.back===3&&d.bodyProfile===3){
-    const hair=rearHair(head,chest,base,shade,mix)
+    const hair=rearHair(head,chest,base,shade,mix,d)
     g.indexed(hair.vertices,hair.triangles,true)
   }else if(d.back===3){
     const layered=false, count=2
@@ -95,7 +95,7 @@ function hairstyle(g,head,local,r,s,d,chest){
   }
   for(const sign of [-1,1]){
     const a=sign,name=a===1?'L':'R'
-    const length=(d.bodyProfile===3&&d.sides===1)?2.10:[.73,1.18,1.49][d.sides],x=.865*a
+    const length=((d.bodyProfile===3&&d.sides===1)?2.10:[.73,1.18,1.49][d.sides])*(d.bodyProfile===3&&d.sides!==2?d.sideLength/100:1),x=.865*a
     const path=[[x*.73,.685,.39],[x,.367,.406],[x*1.01,-.039,.421],
       [x*1.02,-length*.61,.45],[x*.952,-length,.472]]
     let weight=head

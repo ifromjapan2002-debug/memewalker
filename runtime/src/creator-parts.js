@@ -2,6 +2,7 @@
 // height until serialization. Part numbers are append-only per category.
 export const parts = {
   bodyProfile:['従来','自然な人体','一体型','独立素体'],
+  faceBasis:['従来の顔','基準メッシュ'],
   fringe:['流し','ラウンド','センター'],
   sides:['ショート','揺れる束','三つ編み'],
   back:['ボブ','ツインテール','お団子','ロング'],
@@ -13,6 +14,7 @@ export const parts = {
 }
 export const bounds = {
   height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
+  faceShape:[-100,100,1],fringeLength:[80,120,1],sideLength:[75,130,1],backLength:[70,130,1],backVolume:[85,120,1],skirtLength:[100,125,1],
   arms:[85,115,1], legs:[88,112,1], build:[78,125,1],
   chestFit:[88,112,1],waistFit:[85,115,1],hipFit:[88,115,1],
   width:[-100,100,1], jaw:[-100,100,1], eyeSize:[-100,100,1], eyeSpace:[-100,100,1],
@@ -30,7 +32,7 @@ export const defaults = {
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
   skin:colors.skin[0],hair:colors.hair[0],iris:colors.iris[0],jacketColor:colors.jacketColor[0],trim:colors.trim[0],
-  bodyProfile:0,fringe:0,sides:1,back:0,jacket:0,bottom:0,shoes:0,ornament:1,makeup:1
+  bodyProfile:0,faceBasis:0,faceShape:0,fringeLength:100,sideLength:100,backLength:100,backVolume:100,skirtLength:100,fringe:0,sides:1,back:0,jacket:0,bottom:0,shoes:0,ornament:1,makeup:1
 }
 export const presets = [
   ['ミント',defaults],
@@ -45,6 +47,8 @@ export const presets = [
   ['ヒロイン・試作',{...defaults,bodyProfile:3,jacket:3,bottom:1,shoes:3,height:160,heads:6.6,legs:104,shoulders:93,arms:94,build:96,chestFit:102,waistFit:95,hipFit:105,
     hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1,jaw:-24,eyeSize:-9}]
 ]
+// Opt-in asset-based preset; previous preset IDs remain stable.
+presets.push(['基準メッシュ・試作',{...presets[5][1],faceBasis:1,faceShape:-35}])
 export function settings(raw={}) {
   const out={...defaults}
   for(const [k,[min,max,step]] of Object.entries(bounds)){
