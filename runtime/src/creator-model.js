@@ -415,13 +415,15 @@ export function avatarBytes(input){
   face.map(local)
   faceParts(face,head,d,size)
   const faceSurface=face.finish()
-  if(separate)faceSurface.toon={base:[1,1,1],shade:.78,shadeColor:[.82,.75,.76],shift:.10,toony:.74,gi:.40,rim:.025}
+  // Balance textured MToon against the existing PBR body under the shared
+  // studio/AR lighting. The first visual check showed clipped skin highlights.
+  if(separate)faceSurface.toon={base:[.57,.55,.54],shade:.72,shadeColor:[.39,.34,.35],shift:-.09,toony:.58,gi:.23,rim:.012}
   const surfaces=[body.finish(),faceSurface]
   if(separate){
     const tone=(surface,color,shadeFactor,shift)=>({...surface,toon:{base:new Color(color).toArray(),shade:shadeFactor,shift}})
     // Match the existing vertex-colored face under both AR and studio lighting.
     surfaces.push(layer.body.finish(),tone(layer.jacket.finish(),d.jacketColor,.62,-.08),
-      tone(layer.shorts.finish(),navy,.60,-.08),{...layer.hair.finish(),toon:{base:[1,1,1],shade:.72,shadeColor:[.78,.70,.64],shift:.02,toony:.64,gi:.28,rim:.045}})
+      tone(layer.shorts.finish(),navy,.60,-.08),{...layer.hair.finish(),toon:{base:[.64,.61,.58],shade:.72,shadeColor:[.42,.36,.31],shift:-.08,toony:.56,gi:.20,rim:.022}})
     if(d.bottom===1)surfaces.push(tone(layer.socks.finish(),navy,.61,-.08),{...tone(layer.skirt.finish(),d.jacketColor,.52,-.10),clothFit:{version:1,scale,build:d.build/100}})
   }
   return encodeModel({...r,scale,surfaces,expressions})
