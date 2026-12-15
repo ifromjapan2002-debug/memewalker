@@ -466,3 +466,26 @@ test('adult face and hair export embedded RGB textures, UVs and MToon without ch
     assert.ok(actor.root.getObjectByName('Face').morphTargetDictionary.blink>=0)
   }finally{actor.dispose()}
 })
+
+test('scalp and fringe provide explicit flow UV coordinates independent of camera projection',()=>{
+  const rear=rearHair(0,1,'#e6b66c',shade,mix),front=frontFringe(0,'#e6b66c',shade,mix,{fringe:0})
+  for(const hair of [rear,front]){
+    assert.ok(hair.vertices.every(v=>v.uv.length===3&&v.uv.every(n=>Number.isFinite(n)&&n>=0&&n<=1)))
+    assert.ok(hair.vertices.some(v=>v.uv[2]===0))
+    assert.ok(hair.vertices.some(v=>v.uv[2]===1))
+  }
+  assert.ok(rear.vertices.some(v=>v.p[2]<-.9&&v.uv[1]<.4))
+  assert.equal(front.vertices[0].uv[1],1)
+  assert.equal(front.vertices[24*85].uv[1],0)
+})
+test('refined mouth retains a substantial vertical aa morph and all facial controls',async()=>{
+  const actor=await loadModel(avatarFile(presets[5][1]))
+  try{
+    const face=actor.root.getObjectByName('Face'),g=face.geometry
+    const aa=g.morphAttributes.position[face.morphTargetDictionary.aa]
+    assert.ok(aa.array.every(Number.isFinite))
+    assert.ok(aa.array.some((x,i)=>i%3===1&&x>.005))
+    assert.ok(aa.array.some((x,i)=>i%3===1&&x<-.005))
+    for(const key of [...features,...expressions])assert.ok(face.morphTargetDictionary[key]>=0)
+  }finally{actor.dispose()}
+})

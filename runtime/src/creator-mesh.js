@@ -9,13 +9,13 @@ export const mix=(a,b,t)=>new Color(a).lerp(new Color(b),t)
 // Lofted sections share vertices, including at the seam. Their winding is
 // constructed from a tangent and binormal in the part's own coordinates.
 export function meshBuilder(name,scale,targets=[],weights=[],textured=false) {
-  const p=[],index=[],colors=[],joints=[],influence=[],rawPoints=[],charts=[]
+  const p=[],index=[],colors=[],joints=[],influence=[],rawPoints=[],charts=[],seams=[]
   const record=(first,from)=>{if(textured)charts.push({first,last:p.length/3,from,to:index.length})}
   const changes=targets.map(()=>[])
   let coordinates=([x,y,z])=>[x,y,z]
   let change=null
-  function point(raw,bone,rgb){
-    if(textured)rawPoints.push(...raw)
+  function point(raw,bone,rgb,uv){
+    if(textured)rawPoints.push(...(uv||raw))
     const result=coordinates(raw)
     for(let i=0;i<3;i++)p.push(result[i]*scale)
     const joint=typeof bone==='function'?bone(raw):bone
@@ -75,14 +75,28 @@ export function meshBuilder(name,scale,targets=[],weights=[],textured=false) {
       return [x+w*s,y,z+d*c]
     })
   }
-  function indexed(vertices,triangles){
+  function indexed(vertices,triangles,wrapU=false){
     const first=p.length/3,from=index.length
-    const palette=new Map()
-    for(const v of vertices){
+    const palette=new Map(),duplicates=new Map()
+    const put=(v,uv=v.uv)=>{
       if(!palette.has(v.color))palette.set(v.color,new Color(v.color))
-      point(v.p,v.bone,palette.get(v.color))
+      point(v.p,v.bone,palette.get(v.color),uv)
     }
-    for(const f of triangles)index.push(...f.map(i=>i+first))
+    for(const v of vertices)put(v)
+    for(const f of triangles){
+      const wrap=textured&&wrapU&&f.every(i=>vertices[i].uv)&&
+        Math.max(...f.map(i=>vertices[i].uv[0]))-Math.min(...f.map(i=>vertices[i].uv[0]))>.5
+      index.push(...f.map(i=>{
+        const v=vertices[i]
+        if(!wrap||v.uv[0]>=.5)return first+i
+        if(!duplicates.has(i)){
+          const next=p.length/3
+          duplicates.set(i,next);seams.push([first+i,next])
+          put(v,[v.uv[0]+1,v.uv[1],v.uv[2]])
+        }
+        return duplicates.get(i)
+      }))
+    }
     record(first,from)
   }
   function rings(bone,color,rows){
@@ -129,6 +143,11 @@ export function meshBuilder(name,scale,targets=[],weights=[],textured=false) {
     g.setIndex(index)
     g.computeVertexNormals()
     const normals=g.attributes.normal
+    // A UV seam is not a geometric crease. Average both seam normals.
+    for(const [a,b] of seams){
+      const n=new Vector3().fromBufferAttribute(normals,a).add(new Vector3().fromBufferAttribute(normals,b)).normalize()
+      normals.setXYZ(a,n.x,n.y,n.z);normals.setXYZ(b,n.x,n.y,n.z)
+    }
     for(let i=0;i<normals.count;i++)if(!normals.getX(i)&&!normals.getY(i)&&!normals.getZ(i))normals.setY(i,1)
     g.morphTargetsRelative=true
     g.morphAttributes.position=changes.map(a=>new BufferAttribute(new Float32Array(a),3))
@@ -154,7 +173,8 @@ export function faceParts(surface,head,d,radius){
   if(refined)for(const row of profile){
     // A softer tapered jaw and a less spherical muzzle in profile.
     const f=Math.exp(-(((row[0]+.65)/.32)**2))
-    row[1]*=1-.12*f
+    row[1]*=1-.15*f
+    row[1]*=1+.026*Math.exp(-(((row[0]+.24)/.19)**2))
     row[3]+=.038*Math.exp(-(((row[0]+.89)/.19)**2))
     row[2]*=1-.050*Math.exp(-(((row[0]+.53)/.15)**2))
   }
@@ -187,6 +207,7 @@ export function faceParts(surface,head,d,radius){
   // hemisphere receives this displacement; the rear skull stays unchanged.
   const nose=(x,y)=>(refined?.119:.093)*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
     +(refined?.043:.027)*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
+    +(refined?.018:0)*Math.exp(-((x/.126)**2)-(((y+.39)/.047)**2))
   // Sculpt continuous orbital hollows, cheekbones, lip cushion and
   // chin transition into the same face surface used to place the eyes.
   const relief=(x,y)=>refined?(
@@ -262,7 +283,7 @@ export function faceParts(surface,head,d,radius){
       const aperture=x=>{
         const u=Math.max(-1,Math.min(1,(x-cx)/.235))
         const arch=Math.pow(Math.max(0,1-u*u),.76),tilt=.035*s*u
-        return [cy-.113*arch+tilt,cy+.145*arch+tilt]
+        return [cy-.106*arch+tilt,cy+.153*arch+tilt]
       }
       const ellipse=(color,rx,ry,z,dy=0,dx=0)=>{
         const rings=12,n=48,vertices=[],triangles=[]
@@ -308,10 +329,15 @@ export function faceParts(surface,head,d,radius){
         const x=cx-.235+.47*i/12
         return [x,aperture(x)[1],.029]
       })
-      stroke(head,edge,lid,lid.map((_,i)=>.003+.014*Math.sin(Math.PI*i/12)),8,28)
+      // The eyelid crease sits above the actual lash line and follows all
+      // eye controls. Use a tapered dark lash rather than a uniform tube.
+      const crease=lid.map(([x,y,z],i)=>[x,y+.035*Math.sin(Math.PI*i/12),.019])
+      stroke(head,mix(skin,edge,.30),crease,crease.map((_,i)=>.0015+.003*Math.sin(Math.PI*i/12)),7,24)
+      stroke(head,edge,lid,lid.map((_,i)=>.0025+.017*Math.sin(Math.PI*i/12)**1.2),8,28)
       const lower=Array.from({length:10},(_,i)=>{const x=cx-.205+.410*i/9;return [x,aperture(x)[0],.017]})
       stroke(head,mix(skin,edge,.40),lower,.004,7,18)
       stroke(head,edge,[[s*.555,-.085,.045],[s*.608,-.066,.043],[s*.65,-.027,.04]],[.012,.010,.001],8,10)
+      stroke(head,edge,[[s*.570,-.097,.035],[s*.612,-.085,.038],[s*.636,-.067,.035]],[.007,.004,.0007],7,8)
     }else{
       ball(head,'#fff6ea',[cx,cy,.024],[.202,.172,.021],22,10)
       ball(head,edge,[cx,cy,.051],[.149,.175,.009],22,10)
@@ -336,8 +362,25 @@ export function faceParts(surface,head,d,radius){
   const transform=surface.faceMap
   surface.map(([x,y,z])=>transform([x,y,front(x,y)+z]))
   morph(([x,y,z])=>({...contour([x,y,z]),lips:[x*.38],happy:[x*.165,.067*Math.abs(x)/.15],sad:[0,-.067*Math.abs(x)/.15],aa:[0,(y+.552)*3],surprised:[0,(y+.552)*1.5]}))
-  stroke(head,lip,[[-.14,-.527,.038],[-.08,-.55,.042],[0,-.558,.044],[.08,-.55,.042],[.14,-.527,.038]],
-    refined?[.003,.008,.010,.008,.003]:[.007,.015,.017,.015,.007],10,10)
-  ball(head,refined?mix(skin,lip,.62):lip,[0,-.554,.024],refined?[.092,.009,.004]:[.105,.016,.006],12,5)
+  if(refined){
+    // A thin neutral aperture becomes a genuine visible mouth opening on
+    // the existing aa morph, with independently moving upper/lower edges.
+    const vertices=[],triangles=[],n=40,m=6
+    morph(([x,y,z])=>{const v=y+.552-.015*(x/.137)**2;return {...contour([x,y,z]),lips:[x*.38],happy:[x*.165,.042*Math.abs(x)/.15],sad:[0,-.052*Math.abs(x)/.15],aa:[0,v*11],surprised:[-x*.22,v*7]}})
+    for(let j=0;j<=m;j++)for(let i=0;i<n;i++){
+      const a=i*2*Math.PI/n,t=Math.max(.0001,j/m),x=.137*t*Math.cos(a),v=.008*t*Math.sin(a)
+      vertices.push({p:[x,-.552+v+.015*(x/.137)**2,.032],bone:head,color:mix('#542937','#9a5459',.18*(1-t))})
+      if(j<m){const k=j*n+i,l=j*n+(i+1)%n;triangles.push([k,k+n,l],[l,k+n,l+n])}
+    }
+    surface.indexed(vertices,triangles)
+    for(const sign of [-1,1]){
+      const lipPath=Array.from({length:13},(_,i)=>{const x=.137*(i/6-1),arch=Math.sin(Math.PI*i/12);return [x,-.552+.015*(x/.137)**2+sign*.009*arch,.040]})
+      morph(([x,y,z])=>({...contour([x,y,z]),lips:[x*.38],happy:[x*.165,.042*Math.abs(x)/.15],sad:[0,-.052*Math.abs(x)/.15],aa:[0,sign*.068*Math.max(0,1-(x/.14)**2)],surprised:[-x*.22,sign*.043*Math.max(0,1-(x/.14)**2)]}))
+      stroke(head,mix(skin,lip,sign===1?.65:.34),lipPath,lipPath.map((_,i)=>.0015+.0045*Math.sin(Math.PI*i/12)),8,22)
+    }
+  }else{
+    stroke(head,lip,[[-.14,-.527,.038],[-.08,-.55,.042],[0,-.558,.044],[.08,-.55,.042],[.14,-.527,.038]],[.007,.015,.017,.015,.007],10,10)
+    ball(head,lip,[0,-.554,.024],[.105,.016,.006],12,5)
+  }
   surface.map(transform)
 }

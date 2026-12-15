@@ -31,7 +31,7 @@ export function rgbPng(w,h,rgb){
 // so edits and expressions do not slide the texture. Where surfaces overlap,
 // the frontmost sample wins. This is a first-pass bake, not a production unwrap.
 export function bakeCreatorAtlas(raw,colors,indices,charts,kind){
-  const tile=96,pad=3,span=tile-2*pad-1
+  const tile=kind==='Hair'?160:128,pad=4,span=tile-2*pad-1
   const cols=Math.min(8,Math.max(1,Math.ceil(Math.sqrt(charts.length))))
   const rows=Math.ceil(charts.length/cols),w=cols*tile,h=rows*tile
   if(!charts.length||w>2048||h>2048)throw Error('Creator atlas budget exceeded')
@@ -87,7 +87,7 @@ export function bakeCreatorAtlas(raw,colors,indices,charts,kind){
     for(let i=first+1;i<last&&!varied;i++)varied=[0,1,2].some(k=>Math.abs(colors[3*i+k]-colors[3*first+k])>.015)
     for(let y=0;y<tile;y++)for(let x=0;x<tile;x++){
       const at=(y*tile+x)*3,out=((oy+y)*w+ox+x)*3
-      const strand=kind==='Hair'&&varied?1+.034*Math.sin(x*2.2+.32*Math.sin(y*.10))+.018*Math.cos(x*.89+y*.025):1
+      const strand=kind==='Hair'&&varied?1+.018*Math.sin(x*1.65+.28*Math.sin(y*.04))+.009*Math.cos(x*.78+y*.016):1
       for(let k=0;k<3;k++)rgb[out+k]=byte(pixels[at+k]*strand)
     }
   }

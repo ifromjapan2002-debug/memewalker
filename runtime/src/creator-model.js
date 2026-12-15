@@ -56,7 +56,7 @@ function hairstyle(g,head,local,r,s,d,chest){
   // the normal humanoid skin and has its own short spring chain.
   if(d.back===3&&d.bodyProfile===3){
     const hair=rearHair(head,chest,base,shade,mix)
-    g.indexed(hair.vertices,hair.triangles)
+    g.indexed(hair.vertices,hair.triangles,true)
   }else if(d.back===3){
     const layered=false, count=2
     for(let k=-count;k<=count;k++){
@@ -250,6 +250,10 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
     }
     if(modern){
       sleeve(wrist-.028,wrist+.002,[.024,.022,.020],dark,lower)
+      if(separate&&d.jacket===3){
+        sleeve(wrist-.016,wrist-.012,.025*build,ivory,lower)
+        sleeve(wrist-.025,wrist-.023,.026*build,ivory,lower)
+      }
       // Palm and tapered digits follow the humanoid hand. Finger names
       // use the VRM 1.0 standard, with distinct distal joints.
       const skinTone=d.skin,hs=connected?.84:1
@@ -373,17 +377,22 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
       panel([[y-.043,.029,.032],[y-.034,.008,.031],[y-.021,.008,.031],[y-.015,.030,.032]],d.trim,.006)
       ball(surface.weightAt(center),d.trim,center,[.008,.008,.004],16,10)
       if(separate){
+        // Two pointed fabric ends below the ribbon knot, fitted to the chest.
+        panel([[y-.079,-.023,-.013],[y-.051,-.021,-.003],[y-.033,-.011,-.002]],d.trim,.0065)
+        panel([[y-.079,.013,.023],[y-.051,.003,.021],[y-.033,.002,.011]],d.trim,.0065)
         // Raised lapel edges and welt pockets follow the torso surface.
         for(const sign of [-1,1]){
           const edgePath=[[.023,top],[.050,mid],[.035,y-.064],[.004,bottom]].map(([x,v])=>project(sign*x,v,.006))
-          stroke(surface.weightAt,shade(coat,1.28),edgePath,.0018,8,24)
+          stroke(surface.weightAt,ivory,edgePath,.0014,8,24)
+          const crease=[[.057,y-.034],[.059,y-.071],[.047,y-.104]].map(([x,v])=>project(sign*x,v,.0023))
+          stroke(surface.weightAt,shade(coat,.72),crease,[.0006,.0014,.0004],7,18)
           const pocket=[[.041,y-.141],[.068,y-.135],[.071,y-.137]].map(([x,v])=>project(sign*x,v,.0037))
           stroke(surface.weightAt,shade(coat,1.22),pocket,.0022,8,18)
         }
       }
       for(const v of [y-.135,y-.17]){
         const p=project(0,v,.003)
-        ball(surface.weightAt(p),d.trim,p,[.0034,.0034,.002],10,6)
+        ball(surface.weightAt(p),separate?'#c9a86a':d.trim,p,[.0034,.0034,.002],10,6)
       }
     }
     const path=rows.slice(1,-2).filter(row=>d.jacket!==3||row[0][1]<y-.107)

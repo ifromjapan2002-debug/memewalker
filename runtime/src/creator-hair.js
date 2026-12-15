@@ -6,7 +6,7 @@ export function rearHair(head,chest,base,shade,mix){
   const clamp=t=>Math.max(0,Math.min(1,t))
   const smooth=t=>{t=clamp(t);return t*t*(3-2*t)}
   const tau=Math.PI*2
-  const add=(p,bone,color)=>{vertices.push({p,bone,color});return vertices.length-1}
+  const add=(p,bone,color,uv)=>{vertices.push({p,bone,color,uv});return vertices.length-1}
   const quad=(a,b,c,d)=>triangles.push([a,c,b],[b,c,d])
   const contour=(a,y,t)=>{
     const flow=.013*Math.cos(a*21+y*.75)+.008*Math.sin(a*43-y*.9)
@@ -25,12 +25,12 @@ export function rearHair(head,chest,base,shade,mix){
       const radial=Math.max(.003,Math.sin(angle))
       const y=1.10*Math.cos(angle)
       const relief=(.012*Math.cos(a*21+y*.7)+.007*Math.sin(a*43-y))*smooth(t*2)
-      ring.push(add([s*radial*(.98+relief),y,-.055+c*radial*(.96+relief)],head,contour(a,y,0)))
+      ring.push(add([s*radial*(.98+relief),y,-.055+c*radial*(.96+relief)],head,contour(a,y,0),[i/n,1-.32*t,1]))
     }
     rings.push(ring)
     if(j)for(let i=0;i<n;i++)quad(rings[j-1][i],rings[j-1][(i+1)%n],ring[i],ring[(i+1)%n])
   }
-  const pole=add([0,1.103,-.055],head,shade(base,.96))
+  const pole=add([0,1.103,-.055],head,shade(base,.96),[.5,1,1])
   for(let i=0;i<n;i++)triangles.push([pole,rings[0][i],rings[0][(i+1)%n]])
   // Continue exactly from the rear sector of the final scalp ring.
   let previous=rings.at(-1).slice(start,end+1)
@@ -40,13 +40,13 @@ export function rearHair(head,chest,base,shade,mix){
     for(let i=start;i<=end;i++){
       const a=i*tau/n,u=(i-start)/(end-start)*2-1,s=Math.sin(a),c=Math.cos(a)
       const root=roots[i-start],f=smooth(t/.30)
-      const hem=-4.10+.30*Math.abs(u)+.15*Math.sin(u*5.1+.6)+.075*Math.sin(u*23+.8)
+      const hem=-4.24+.42*Math.abs(u)+.19*Math.sin(u*5.1+.6)+.12*Math.sin(u*19+.8)
       const y=root[1]+(hem-root[1])*t
-      const wave=.024*Math.sin(a*21+y*.8)+.010*Math.sin(a*43-y)
+      const wave=.034*Math.sin(a*15+y*.54)+.012*Math.sin(a*31-y*.45)
       const tx=s*(1.24+.09*Math.sin(Math.PI*t)+wave)+.04*Math.sin(t*4)
       const tz=-.81-.48*Math.max(0,-c)-wave+.07*Math.sin(t*4+u*2)
       const p=[root[0]+(tx-root[0])*f,y,root[2]+(tz-root[2])*f]
-      ring.push(add(p,[head,chest,.88*smooth((-y-.45)/2.25)],contour(a,y,t)))
+      ring.push(add(p,[head,chest,.88*smooth((-y-.45)/2.25)],contour(a,y,t),[i/n,.68*(1-t),1]))
     }
     for(let i=0;i<ring.length-1;i++)quad(previous[i],previous[i+1],ring[i],ring[i+1])
     previous=ring
@@ -60,7 +60,7 @@ export function rearHair(head,chest,base,shade,mix){
   }
   for(let i=0;i<count;i++){
     const v=vertices[i],p=v.p
-    vertices.push({...v,p:[p[0]*.974,p[1]-.009*smooth((p[1]+.5)/1.6),p[2]*.974],color:shade(base,.66)})
+    vertices.push({...v,p:[p[0]*.974,p[1]-.009*smooth((p[1]+.5)/1.6),p[2]*.974],color:shade(base,.66),uv:[v.uv[0],v.uv[1],0]})
   }
   for(const [a,b,c] of outer)triangles.push([a+count,c+count,b+count])
   for(const {a,b,n} of edges.values())if(n===1)triangles.push([b,a,a+count],[b,a+count,b+count])
@@ -78,7 +78,7 @@ export function frontFringe(head,base,shade,mix,style){
     kind===1?[-1,-.74,-.43,-.14,.18,.45,.73,1]:[-1,-.70,-.32,0,.32,.70,1];
   const tips=kind===0?[.20,.13,.075,.045,.12,.18,.20]:
     kind===1?[.15,.12,.16,.13,.14,.12,.17]:[.13,.19,.43,.43,.19,.13];
-  const add=(p,color)=>{vertices.push({p,bone:head,color});return vertices.length-1};
+  const add=(p,color,uv)=>{vertices.push({p,bone:head,color,uv});return vertices.length-1};
   for(const inner of [false,true])for(let j=0;j<=levels;j++){
     const t=j/levels;
     for(let i=0;i<=columns;i++){
@@ -90,7 +90,7 @@ export function frontFringe(head,base,shade,mix,style){
       // tip is longer and gently rounded; adjacent locks never form cracks.
       const left=k===0?tips[k]+.075:Math.max(tips[k-1],tips[k])+.078;
       const right=k===tips.length-1?tips[k]+.075:Math.max(tips[k],tips[k+1])+.078;
-      const hem=f<.5?left+(tips[k]-left)*smooth(f*2):tips[k]+(right-tips[k])*smooth(f*2-1);
+      const hem=f<.62?left+(tips[k]-left)*Math.pow(f/.62,.84):tips[k]+(right-tips[k])*Math.pow((f-.62)/.38,.72);
       const root=.29+.07*a;
       const polar=root+(Math.acos(hem/1.105)-root)*t;
       const sweep=kind===0?-.13*(1-t)+.22*Math.sin(Math.PI*t)*(1-.55*a):
@@ -102,7 +102,7 @@ export function frontFringe(head,base,shade,mix,style){
       const p=[radius*Math.sin(polar)*Math.sin(theta),y,-.035+radius*Math.sin(polar)*Math.cos(theta)];
       const highlight=.24*Math.exp(-(((t-.46-.065*Math.sin(u*4))/.15)**2));
       const tone=inner?shade(base,.68):mix(shade(base,.86+.14*ridge*smooth(t*3)), '#fff2da',highlight*(.84+.16*ridge));
-      add(p,tone);
+      add(p,tone,[i/columns,1-t,inner?0:1]);
     }
   }
   const stride=columns+1,count=(levels+1)*stride;
