@@ -106,6 +106,25 @@ function editHairLength(j,bin,d){
     })
   }
 }
+// The pinned Shibu skin has thigh radial extents of approximately 87, 81
+// and 72 mm at the three existing collider heights (see CreatorAnatomy).
+// The stock 81 mm spheres plus 20 mm skirt particle radius produce an
+// oversized collision envelope near the hem. Give the six skirt chains
+// their own fitted colliders, leaving every other spring group untouched.
+function fitAuthoredSkirt(j){
+  const springs=j.extensions.VRM.secondaryAnimation
+  const skirt=springs.boneGroups.find(g=>g.bones.length===6&&g.bones.every(id=>/^J_Sec_[LR]_Skirt(Back|Front|Side)$/.test(j.nodes[id].name)))
+  if(!skirt||skirt.colliderGroups.length!==2)throw Error('Unexpected authored skirt rig')
+  const radii=[.087,.081,.072]
+  skirt.colliderGroups=skirt.colliderGroups.map(id=>{
+    const source=springs.colliderGroups[id]
+    if(!/^J_Bip_[LR]_UpperLeg$/.test(j.nodes[source.node].name)||source.colliders.length!==3)throw Error('Unexpected authored thigh colliders')
+    const index=springs.colliderGroups.length
+    springs.colliderGroups.push({...source,colliders:source.colliders.map((c,i)=>({...c,radius:radii[i]}))})
+    return index
+  })
+  skirt.hitRadius=.006
+}
 export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
   const {doc:j,bin:original}=parseAuthored(bytes)
   // Shino is a part donor, not an editable base: its mesh/material indices differ.
@@ -161,6 +180,7 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
     if(donor.doc.extensions.VRM.meta.title!=='Sendagaya Shino')throw Error('Unexpected part donor')
     bin=composeAuthoredParts(j,bin,donor.doc,donor.bin,d)
   }
+  if(sourceTitle==='Sendagaya Shibu')fitAuthoredSkirt(j)
   // A shared scene wrapper scales the entire skeleton and its meshes
   // together, preserving skin-space relationships.
   const scale=(d.height??(male?192:162))/100/(male?1.92155373:1.615961288831)

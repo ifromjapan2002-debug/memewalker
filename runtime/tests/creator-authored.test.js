@@ -5,6 +5,29 @@ import {parseAuthored,editAuthoredBase,setAuthoredBase} from '../src/creator-aut
 import {avatarBytes} from '../src/creator-model.js'
 import {presets,settings} from '../src/creator-parts.js'
 const source=authoredBytes(),d=presets[7][1]
+
+// The only intended secondary-animation differences on a non-swapped
+// female are the skirt hit radius and its two dedicated collision groups.
+function assertSkirtFit(original,edited){
+  const before=original.extensions.VRM.secondaryAnimation,after=edited.extensions.VRM.secondaryAnimation
+  const index=before.boneGroups.findIndex(g=>g.bones.length===6&&g.bones.every(i=>original.nodes[i].name.includes('_Skirt')))
+  assert.ok(index>=0)
+  assert.equal(after.colliderGroups.length,before.colliderGroups.length+2)
+  assert.deepEqual(after.colliderGroups.slice(0,before.colliderGroups.length),before.colliderGroups)
+  assert.deepEqual(after.boneGroups.map((g,i)=>i===index?before.boneGroups[i]:g),before.boneGroups)
+  const old=before.boneGroups[index],group=after.boneGroups[index]
+  assert.equal(group.hitRadius,.006)
+  assert.deepEqual({...group,hitRadius:old.hitRadius,colliderGroups:old.colliderGroups},old)
+  assert.deepEqual(group.colliderGroups,[before.colliderGroups.length,before.colliderGroups.length+1])
+  group.colliderGroups.forEach((id,i)=>{
+    const source=before.colliderGroups[old.colliderGroups[i]],fitted=after.colliderGroups[id]
+    assert.equal(fitted.node,source.node)
+    assert.deepEqual(fitted.colliders.map(c=>c.offset),source.colliders.map(c=>c.offset))
+    assert.deepEqual(fitted.colliders.map(c=>c.radius),[.087,.081,.072])
+    assert.ok(fitted.colliders.every((c,k)=>c.radius+group.hitRadius<source.colliders[k].radius+old.hitRadius))
+  })
+}
+
 test('pinned original CC0 asset has authored geometry, UVs, bones and blend shapes',()=>{
   const {doc}=parseAuthored(source)
   assert.equal(doc.extensions.VRM.meta.licenseName,'CC0')
@@ -22,7 +45,7 @@ test('direct edit preserves original topology, UVs, textures, skin weights and e
   assert.deepEqual(b.skins,a.skins)
   assert.deepEqual(b.extensions.VRM.blendShapeMaster,a.extensions.VRM.blendShapeMaster)
   assert.deepEqual(b.extensions.VRM.humanoid,a.extensions.VRM.humanoid)
-  assert.deepEqual(b.extensions.VRM.secondaryAnimation,a.extensions.VRM.secondaryAnimation)
+  assertSkirtFit(a,b)
   assert.equal(b.extensions.VRM.meta.licenseName,'CC0')
   assert.equal(b.nodes.at(-1).name,'MW Height')
   assert.deepEqual(b.materials[15].pbrMetallicRoughness.baseColorFactor.slice(0,3),[190/255,146/255,93/255])
@@ -73,7 +96,7 @@ test('authored front, side and rear hair controls deform actual vertices and reb
     outputs.push(Buffer.from(edited))
     assert.deepEqual(b.meshes,a.meshes)
     assert.deepEqual(b.skins,a.skins)
-    assert.deepEqual(b.extensions.VRM.secondaryAnimation,a.extensions.VRM.secondaryAnimation)
+    assertSkirtFit(a,b)
     for(const m of a.meshes)for(const p of m.primitives)for(const id of [p.indices,p.attributes.TEXCOORD_0,p.attributes.JOINTS_0,p.attributes.WEIGHTS_0]){
       if(id!==undefined)assert.ok(Buffer.from(bytesOf(b,bb,id)).equals(Buffer.from(bytesOf(a,ab,id))))
     }
@@ -149,6 +172,13 @@ test('CC0 hair and outfit swaps use real donor primitives independently on the s
   assert.equal(result.outfit.meshes[1].primitives.filter(p=>[10,11,12,13].includes(p.material)).length,0)
   assert.equal(result.outfit.meshes.find(m=>m.name==='MW Shino outfit').primitives.length,4)
   assert.ok(result.both.meshes.some(m=>m.name==='MW Shino long hair'))
+  for(const j of Object.values(result)){
+    const springs=j.extensions.VRM.secondaryAnimation
+    const skirt=springs.boneGroups.find(g=>g.bones.length===6&&g.bones.every(i=>j.nodes[i].name.includes('_Skirt')))
+    assert.equal(skirt.hitRadius,.006)
+    assert.deepEqual(skirt.colliderGroups.map(i=>springs.colliderGroups[i].colliders.map(c=>c.radius)),[[.087,.081,.072],[.087,.081,.072]])
+    for(const group of springs.boneGroups.filter(g=>g!==skirt))assert.ok(group.colliderGroups.every(i=>!skirt.colliderGroups.includes(i)))
+  }
   assert.ok(result.both.extensions.VRM.secondaryAnimation.boneGroups.some(g=>g.bones.some(id=>result.both.nodes[id].name.startsWith('MW Shino HairJoint-'))))
   assert.deepEqual(parseAuthored(avatarBytes(d),true).doc.meshes,original.meshes)
 })

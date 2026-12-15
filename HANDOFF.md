@@ -26,9 +26,15 @@
 - 新規 creator-preview-key.test.js で再ロード判定を回帰テスト、描画CIで交換操作が同期的に再ロードを要求し、完了まで待つことを検証。新しいCIはコミット後に確認する。
 - 次回は修正済みの描画結果で初めて独立交換の見た目を評価し、衣装の肌欠け・貫通と髪の境界を修正する。旧画像だけでフィットの良否を断定しない。
 
+## 2026-12-16 描画評価とスカート衝突調整
+- 7b64cc0: [Creator visual checks](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49596769943) 成功。Native [49596770098](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49596770098) runtime/browser/android 成功、iOSは確認時未完了。
+- 描画ログの14画像を目視確認: ロングヘア、衣装（青リボン）、同時交換、男性の全身/顔/ダンスが実際に表示された。着席のスカートが大きく外側に開く。ロング髪の前方/側方の細い毛束が突出する。立位の明確な大きい肌欠損はこの解像度では確認できないが、貫通なしとは断定しない。
+- pinned Shibu/ShinoのVRMメタデータ・Shibuのbody skin頂点をGitHubから直接確認。6本のスカートspringは20mmのhitRadius、太腿の3球は各81mm。肌頂点の実測最大半径は上から約87/81/72mm。スカート専用コライダーを複製・適合しhitRadiusを6mmに変更、他のspringや原素材、男/外部/従来モデルは不変更。着席時の過剰な押し出しの軽減を狙う試験的変更。詳細はCreatorAnatomy.md。衝突の完全解決は未確認。
+- 回帰テストで女性の旧/交換衣装、他spring・maleの保持を検証。着席画像を前/側/背から追加。新CIが完了したら旧画像と比較し、肌貫通とスカートの広がりを確認する。髪の突出は次回の優先課題として残す。
+
 ## 未解決と次回の作業（順序）
 1. 最新HEADのNative CI・Creator visual checksを確認。失敗時は該当ジョブのログのエラー部分だけ取得し、最優先で修正する。
-2. Creator visual checksのartifactから swap-hair-front/side/back, swap-outfit-front/side, swap-both-front/seated/dance, male-front/side/back/face/dance を目視比較。衣装の肌欠け・貫通、髪と頭部の境界、座位・動作時の破綻を記録する。CI成功だけでは視覚的品質を保証しない。
+2. 新しい座位の画像（authored-seated/side, swap-both-seated/side/back）と7b64cc0の旧画像を比較。スカートの広がり・貫通と立位/ダンス回帰を確認。ロングヘアの突出は物理あり/なし・近接表示で原因を切り分ける。CI成功だけでは視覚的品質を保証しない。
 3. `runtime/src/creator-authored-parts.js` の衣装フィット・必要なら肌の被覆境界の修正。女性の交換機能を維持し、男性の独立交換は適合するCC0ドナーと検証方法を確保してから着手する。
 4. 実機でメモリ・ロード時間・フレームレート・AR/外部PMX/VRM/VMD/VRMA/複数キャラの回帰を確認する。CIは実機試験の代替ではない。
 
