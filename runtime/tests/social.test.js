@@ -56,3 +56,16 @@ test('viewer pointing selects a nearby role, never a distant or off-axis role',(
   assert.equal(facingRole(u,new Vector3(1,0,-1).normalize(),roles),1)
   assert.equal(facingRole(u,new Vector3(0,0,1),roles),null)
 })
+
+import {profile} from '../src/library.js'
+test('height and behaviour restore independently while old cast snapshots retain common sizing',()=>{
+  assert.deepEqual(profile(undefined),{})
+  assert.deepEqual(profile({cm:Infinity,personality:'bad',species:'unlisted'}),{})
+  const p={...placement,spacing:2}
+  const spec={cm:75,personality:'curious',species:'mascot'}
+  assert.deepEqual(profile(spec),spec)
+  const a=actorAt({spec},0,p),b=actorAt({},1,p)
+  assert.equal(a.height,.75)
+  assert.equal(b.height,1.65)
+  assert.ok(Math.abs(Math.hypot(a.x-b.x,a.z-b.z)-1.7)<.001)
+})

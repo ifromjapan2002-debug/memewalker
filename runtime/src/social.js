@@ -2,9 +2,11 @@ import {lane} from './stage.js'
 import {seatPlacement,moveSafely} from './autonomy.js'
 
 export function actorAt(actor,id,placement){
-  const {height,formation,gap,origin,yaw}=placement
+  const {formation,gap,origin,yaw}=placement
+  const height=actor.spec?.cm/100||placement.height
+  const spacing=placement.spacing||placement.height
   const [x,z]=lane(id,placement.count,formation,gap)
-  const slot=actor.slot||{x:x*height,z:z*height,yaw:0}
+  const slot=actor.slot||{x:x*spacing,z:z*spacing,yaw:0}
   const c=Math.cos(yaw),s=Math.sin(yaw)
   return {
     id,height,x:origin.x+slot.x*c+slot.z*s,z:origin.z+slot.z*c-slot.x*s,

@@ -261,7 +261,7 @@ export async function openCreator({count=1,target=0}={}){
     editor.replaceChildren()
     for(const b of tabs.children)b.setAttribute('aria-current',b.id==='tab-'+tab)
     if(key==='base'){
-      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、全員の身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p>'
+      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p>'
       presets.forEach(([name,d],i)=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
     }else if(key==='records')showLibrary()
     else for(const k of groups[key][1])field(k)

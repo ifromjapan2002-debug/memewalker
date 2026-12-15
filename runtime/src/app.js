@@ -90,8 +90,10 @@ function tracking(){
   return preview||!!(lastFrameAt&&performance.now()-lastFrameAt<900&&
     (selfie?frame?.selfie:frame?.anchor&&!!frame.goggles===split&&frame.tracking==='normal'))
 }
+const stature=a=>a?.spec?.cm/100||height
+const tallest=()=>cast.length?Math.max(...cast.map(stature)):height
 function placement(){
-  return {origin:group.position,yaw:group.rotation.y,height,count:cast.length,formation:$('formation').value,gap:+$('gap').value}
+  return {origin:group.position,yaw:group.rotation.y,height,spacing:tallest(),count:cast.length,formation:$('formation').value,gap:+$('gap').value}
 }
 function context(){
   const p=placement()
@@ -100,7 +102,7 @@ function context(){
   const user=new T.Vector3().setFromMatrixPosition(camera.matrixWorld).sub(origin)
   const direction=camera.getWorldDirection(new T.Vector3())
   direction.y=0
-  return {height,preview,selfie,seatAnchor,split,recording,valid:tracking(),role:role(),
+  return {height:stature(cast[role()]),preview,selfie,seatAnchor,split,recording,valid:tracking(),role:role(),
     actors:cast.map((a,i)=>actorAt(a,i,p)),origin,user,forward:direction.normalize(),
     boxes:room.local(origin,performance.now())}
 }
@@ -153,11 +155,25 @@ function syncPartner(){
   if(!a)return
   $('personality').value=a.personality||['calm','curious','social'][role()%3]
   $('species').value=a.species||'human'
+  $('roleHeight').value=Math.round(stature(a)*100)
+  $('roleHeightLabel').value=$('roleHeight').value+' cm'+(a.spec.cm?'':'（共通）')
   syncItems()
 }
-$('partner').onchange=syncPartner
+$('partner').onchange=()=>{syncPartner();furnitureUI.sizes()}
+function resizeRole(cm,all=false){
+  for(const a of all?cast:[cast[role()]]){
+    if(cm)a.spec.cm=cm
+    else delete a.spec.cm
+  }
+  regroup()
+  syncPartner()
+  furnitureUI.sizes()
+}
+$('roleHeight').oninput=()=>resizeRole(+$('roleHeight').value)
+on('inheritHeight',()=>resizeRole(null))
+on('allHeight',()=>resizeRole(null,true))
 for(const k of ['personality','species'])$(k).onchange=()=>{
-  cast[role()][k]=$(k).value
+  cast[role()].spec[k]=cast[role()][k]=$(k).value
   autonomy.reset(role())
 }
 $('mode').onchange=()=>{
@@ -382,9 +398,9 @@ on('creator',()=>task(async()=>{
   const result=await openCreator({count:cast.length,target:role()})
   if(!result)return
   const next=specs()
-  next[result.target]={...next[result.target],model:result.file}
+  next[result.target]={...next[result.target],model:result.file,cm:cast.length>1?result.height:undefined}
   await replace(next)
-  $('height').value=result.height
+  if(cast.length===1)$('height').value=result.height
   labels()
   setPreview(true)
   notify('作成したキャラクターを試写中です')
@@ -399,6 +415,8 @@ async function buildActor(spec){
   const actor=spec.model?await loadModel(spec.model):createDemo()
   try{
     actor.spec=spec
+    actor.personality=spec.personality
+    actor.species=spec.species
     actor.bytes=modelBytes(actor.root)
     actor.driver=createDriver(actor)
     if(spec.motion)await actor.setMotion(spec.motion)
@@ -434,6 +452,7 @@ function refreshCast(){
   $('partner').replaceChildren(...cast.map((a,i)=>new Option((i+1)+'人目',i)))
   $('partner').value=String(Math.min(index,cast.length-1))
   syncPartner()
+  furnitureUI.sizes()
   companion='off';approachFor=null;syncCompanion()
   $('count').value=cast.length
   const target=$('target').value
@@ -448,7 +467,7 @@ function refreshCast(){
 for(let i=1;i<=8;i++)$('count').add(new Option(i+'人',i))
 $('count').onchange=()=>task(async()=>{
   const next=specs().slice(0,+$('count').value)
-  while(next.length<+$('count').value)next.push({model:next[0]?.model})
+  while(next.length<+$('count').value)next.push({model:next[0]?.model,cm:next[0]?.cm})
   await replace(next)
 })
 let pickTarget=null
@@ -573,7 +592,7 @@ function detach(target){
   cast.forEach((a,i)=>{
     if(a.spec.motion&&(target==='all'||+target===i)){
       a.clearMotion()
-      a.spec={model:a.spec.model}
+      a.spec={...a.spec,motion:undefined}
     }
   })
   refreshCast()
@@ -826,9 +845,10 @@ function positionCamera(){
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
     }
     const span=($('formation').value==='rows'?Math.ceil(cast.length/2):cast.length)
-    const distance=height*Math.max(2.45,(1.15+(span-1)*+$('gap').value)*1.55/camera.aspect)
-    camera.position.set(0,height*.81,distance)
-    camera.lookAt(0,height*.5,0)
+    const size=tallest()
+    const distance=size*Math.max(2.45,(1.15+(span-1)*+$('gap').value)*1.55/camera.aspect)
+    camera.position.set(0,size*.81,distance)
+    camera.lookAt(0,size*.5,0)
     world.position.set(0,0,0)
   }else if(frame){
     camera.projectionMatrix.fromArray(frame.projection)
@@ -859,23 +879,24 @@ function update(dt){
     return true
   }
   if(!valid)clearInput()
-  const walk=valid&&!selfie&&!switching?stride(x,y,Math.atan2(view[8],view[10])+yaw,run,height,dt):null
+  const pace=Math.min(...env.actors.map(a=>a.height))
+  const walk=valid&&!selfie&&!switching?stride(x,y,Math.atan2(view[8],view[10])+yaw,run,pace,dt):null
   if(walk&&companion!=='off'){companion='off';approachFor=null;syncCompanion()}
   if(!valid&&companion!=='off')stopCompanion()
   if((split||selfie)&&companion!=='off')stopCompanion()
   if(companion!=='off'&&valid&&!preview&&!walk&&cast.length===1&&dt>0&&!sheet.open){
     const px=view[12]-world.position.x,pz=view[14]-world.position.z
     const dx=px-group.position.x,dz=pz-group.position.z
-    const gap=Math.max(.7,Math.min(1.6,height*.65))
+    const gap=Math.max(.7,Math.min(1.6,pace*.65))
     const dist=Math.hypot(dx,dz)
     const tx=companion==='follow'?px+view[0]*gap+view[8]*gap*.35:px
     const tz=companion==='follow'?pz+view[2]*gap+view[10]*gap*.35:pz
     const vx=tx-group.position.x,vz=tz-group.position.z,len=Math.hypot(vx,vz)
-    const step=Math.min(Math.max(0,len-(companion==='approach'?gap:.18)),dt*Math.min(.8,height*.52))
+    const step=Math.min(Math.max(0,len-(companion==='approach'?gap:.18)),dt*Math.min(.8,pace*.52))
     if(step>.00001&&dist>gap*.8){
       if(move(vx/len*step,vz/len*step,Math.atan2(vx,vz),true)){
         if(action!=='walk')change('walk')
-        travel+=step/height
+        travel+=step
       }else{
         stopCompanion()
         notify('床の範囲または障害物を確認してください')
@@ -895,7 +916,7 @@ function update(dt){
     if(cast.some(a=>a.chair))regroup()
     if(move(walk.x,walk.z,walk.heading,false)){
       if(action!==desired||!playing)change(desired)
-      travel+=walk.distance
+      travel+=walk.distance*pace
     }else if(action==='walk'||action==='run')change('idle')
   }else if((companion==='off'&&(action==='walk'||action==='run'))||(action==='jump'&&time>=.94)||(['kiss','pat'].includes(action)&&time>=2.6))change('idle')
   if(sheet.open&&duration()&&!$('moves').hidden)showTime()
@@ -906,9 +927,9 @@ function update(dt){
   }
   group.rotation.y=heading+T.MathUtils.degToRad(+$('yaw').value)
   const seat=+$('seatCm').value/100
-  const floorOffset=seatAnchor?(seat||height*cast[0].driver.seatHeight):0
+  const floorOffset=seatAnchor?(seat||stature(cast[0])*cast[0].driver.seatHeight):0
   group.position.y=+$('lift').value/100-floorOffset
-  ring.scale.setScalar(height)
+  ring.scale.setScalar(tallest())
   const ai=action==='ai'?sampleStudio(clip,time,$('translate').checked):null
   const formation=$('formation').value
   const physics=$('physics').checked
@@ -934,7 +955,8 @@ function update(dt){
       if(hold&&pose.action!=='sit')pose=null
     }
     const slot=a.slot||relativeSlot(actorAt(a,i,config),config)
-    a.root.scale.setScalar(height)
+    const size=stature(a)
+    a.root.scale.setScalar(size)
     a.root.position.set(slot.x,0,slot.z)
     a.root.rotation.y=slot.yaw
     const external=action==='external'&&!!a.spec.motion
@@ -945,14 +967,14 @@ function update(dt){
     const goal=look?new T.Vector3(look.x,look.y,look.z).add(origin):lookAtUser?new T.Vector3(view[12],view[13],view[14]):null
     const gaze=goal&&valid&&['idle','kiss','pat','walk','sit','wave','clap','cheer'].includes(current)?a.root.worldToLocal(goal):null
     const contact=pose?.seat||a.chair?.seat||seat||floorOffset
-    const backrest=current==='sit'?backSupport(actorAt(a,i,config),contact||height*a.driver.seatHeight,env.boxes):0
+    const backrest=current==='sit'?backSupport(actorAt(a,i,config),contact||size*a.driver.seatHeight,env.boxes):0
     if(!external)a.driver.pose({action:current,time:liveMotion?.time??pose?.time??(current==='idle'?time+i*.83:time),
-      dt,distance:pose?.distance??travel,ai:liveMotion?.ai||ai,style,gaze,
-      expression:liveMotion?.expression||pose?.expression,seat:contact/height,backrest})
+      dt,distance:pose?.distance??travel/size,ai:liveMotion?.ai||ai,style,gaze,
+      expression:liveMotion?.expression||pose?.expression,seat:contact/size,backrest})
     return {current,external}
   })
   renderedActions=states.map(s=>s.current)
-  const table=env.boxes.find(b=>b.kind==='table'&&inside(b,env.actors[items.role]||env.actors[0],height*.43))
+  const table=env.boxes.find(b=>b.kind==='table'&&inside(b,env.actors[items.role]||env.actors[0],stature(cast[items.role])*.43))
   items.update({cast,camera,dt,height,split,floor:group.position.y,table:table?table.y+table.h:null,
     valid,blocked:selfie||action==='external'||action==='ai',actions:renderedActions,
     species:cast.map(a=>a.species||'human')})

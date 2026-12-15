@@ -72,8 +72,9 @@
 <label>速度 <output id="speedLabel"></output><input id="speed" type="range" min="0.25" max="2" step="0.05" value="1"></label>
 </section>
 <section id="layout">
-<label>身長 <output id="heightLabel"></output><input type="range" id="height" min="5" max="1000" value="25"></label>
+<label>共通の身長 <output id="heightLabel"></output><input type="range" id="height" min="5" max="1000" value="25"></label>
 <div class="row"><button data-size="25">25 cm</button><button data-size="165">165 cm</button><button data-size="400">4 m</button></div>
+<small>「交流」で個別に指定した相手の身長は変わりません。</small><button id="allHeight">全員を共通の身長に揃える</button>
 <label>向き <output id="yawLabel"></output><input type="range" id="yaw" min="-180" max="180" value="0"></label>
 <label>隊形 <select id="formation"><option value="line">横一列・中央補正</option><option value="rows">二列・中央補正</option><option value="original">素材本来の位置</option></select></label>
 <label>間隔 <output id="gapLabel"></output><input type="range" id="gap" min="0.35" max="2" step="0.05" value="0.85"></label>
@@ -89,6 +90,9 @@
 <div class="row"><label>相手 <select id="partner"></select></label><button id="halt">すべて停止</button></div>
 <div class="row"><button data-panel="space">床・家具を指定</button><button id="sitTogether">一緒に座る</button></div>
 <small id="socialStatus"></small>
+<details><summary>相手の身長を個別に指定</summary>
+<label>身長 <output id="roleHeightLabel"></output><input type="range" id="roleHeight" min="5" max="1000"></label>
+<button id="inheritHeight">共通の身長に戻す</button></details>
 <h3>手に取る</h3>
 <div class="choices"><button data-item="food">おやつ</button><button data-item="drink">飲み物</button><button data-item="feed">えさ</button><button data-item="ball">ボール</button></div>
 <small id="itemInfo"></small>
