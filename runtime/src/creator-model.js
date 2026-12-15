@@ -2,6 +2,7 @@ import {settings} from './creator-parts.js'
 import {meshBuilder,faceParts,shade,mix} from './creator-mesh.js'
 import {encodeModel} from './creator-glb.js'
 import {fittedTorso} from './creator-anatomy.js'
+import {connectedWardrobe} from './creator-connected.js'
 
 export const features=['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']
 export const expressions=['blink','happy','aa','angry','sad','surprised']
@@ -142,15 +143,17 @@ function hairstyle(g,head,local,r,s,d){
 
 function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
   const {ball,loft,stroke,rings}=g
-  const modern=d.bodyProfile===1
+  const modern=d.bodyProfile>=1, connected=d.bodyProfile===2
+  const limbs=[]
   const b=d.build*.01,build=.5+b*.5,width=d.shoulders*.01
   const a=.103*width*build,w=.097*build,u=.094*width*build
   const floor=h-.035,waist=h+.047
   const coat=d.jacketColor,trim=d.trim,dark=shade(coat,.68)
   const puff=d.jacket===1, sailor=d.jacket===2
   const skin=([,v])=>v<waist?[hip,spine,clamp((v-h+.013)/.06)]:[spine,chest,clamp((v-waist)/(y-waist))]
-  ball(hip,navy,[0,h-.005,0],[w,.058,.061])
-  if(modern)rings(skin,([x,v,z])=>mix(shade(coat,.83),coat,clamp(.6+z*3)),fittedTorso(floor,y,build,width,puff))
+  if(!connected)ball(hip,navy,[0,h-.005,0],[w,.058,.061])
+  if(connected){ /* built after limb joints are registered */ }
+  else if(modern)rings(skin,([x,v,z])=>mix(shade(coat,.83),coat,clamp(.6+z*3)),fittedTorso(floor,y,build,width,puff))
   else loft(skin,coat,[
     [floor,.004,.003],[floor+.002,w,.064],[h,w*1.063,.069],[waist,w*(puff?1.13:.967),puff?.071:.062],
     [(waist+y)/2,u*(puff?1.16:1),.066],[y-.013,u*1.145,.067],
@@ -162,6 +165,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
   }
   if(modern)loft(neck,d.skin,[[y+.016,.031,.031],[y+.036,.027,.029],[headY-.005,.027,.029],[headY,.032,.031]],24)
   else stroke(neck,d.skin,[[0,y+.007,0],[0,headY,0]],.033,18)
+  if(!connected){
   if(!puff&&!sailor)ball(chest,dark,[0,y+.008,-.055],[u*.96,.052,.051])
   loft(chest,sailor?ivory:dark,[[y+.015,.069,.054],[y+.035,.06,.045],[y+.052,.045,.039]],24)
   if(puff){
@@ -204,6 +208,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     stroke(tie,a===1?trim:ivory,knots,[.009,.012,.012],10,10,.32)
     ball(tie,dark,knots[2],[.013,.007,.006],10,5)
   }
+  }
   for(const sign of [-1,1]){
     const name=sign===1?'left':'right'
     const joint=(part,parent,pos)=>r.joint(name+part,parent,pos)
@@ -212,7 +217,8 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     const arm=joint('UpperArm',chest,p(a)),lower=joint('LowerArm',arm,p(elbow)),hand=joint('Hand',lower,p(wrist))
     const armWeight=([x])=>[arm,lower,clamp((Math.abs(x)-elbow+.034)/.068)]
     const sleeve=(start,end,size,color,weight=armWeight)=>stroke(weight,color,[p(start),p(end)],size,18,10)
-    if(modern){
+    if(connected){ /* sleeves are part of the continuous mesh */ }
+    else if(modern){
       const b=build
       const xs=[a-.014,a+.018,a+.058,elbow-.035,elbow,elbow+.034,wrist-.045,wrist-.014]
       stroke(armWeight,coat,xs.map(x=>p(x)),[.032*b,.043*b,.038*b,.028*b,.026*b,.029*b,.022*b,.021*b],24,36,.86)
@@ -258,7 +264,8 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     // taking a step. Blend through the hip before the knee/ankle weights.
     const limb=([,v])=>v>h-.053?[hip,leg,clamp((h-v)/.053)]:[leg,shin,clamp((knee-v+.039)/.078)]
     const legPath=[p(x,h+.013),p(x,h-.09),p(x,knee,.006),p(x,(knee+ankle)*.5),p(x,ankle)]
-    if(modern){
+    if(connected)limbs.push({sign,arm,lower,leg,shin,elbow,wrist,x,knee,ankle})
+    else if(modern){
       const path=[p(x,h+.014),p(x,h-.045),p(x,h-.105),p(x,knee+.042,.004),p(x,knee,.006),p(x,knee-.044,.005),p(x,(knee+ankle)*.5),p(x,ankle)]
       stroke(limb,navy,path,[.039,.049,.043,.031,.028,.032,.030,.020].map(v=>v*build),24,40,1.08)
     }else stroke(limb,navy,legPath,[.041*build,.045*build,.036*build,(puff?.04:.032)*build,.024],20,24,1.06)
@@ -275,6 +282,17 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
       const v=.061-j*.005,z=.066+j*.013
       stroke(foot,j===0?coat:trim,[p(x-.027,v-.011,z),p(x,v,z),p(x+.027,v-.011,z)],.004)
     }
+  }
+  if(connected){
+    // Start at the actual hip contour, not the tiny legacy closing cap.
+    const rows=fittedTorso(h-.027,y,build,width,puff).slice(1)
+    const surface=connectedWardrobe(rows,{hip,spine,chest,limbs},{h,y,a,build,width},d)
+    g.indexed(surface.vertices,surface.triangles)
+    // Fit a subtle front seam to the sampled garment instead of assuming
+    // a fixed depth. The connected surface supplies its own silhouette.
+    const path=rows.slice(1,-2).map(row=>[0,row[0][1],row[0][2]+.0018])
+    stroke(skin,puff?ivory:shade(coat,.78),path,.0015,6,28)
+    loft(chest,sailor?ivory:dark,[[y+.024,.043,.041],[y+.038,.033,.034],[y+.043,.031,.033]],24)
   }
 }
 

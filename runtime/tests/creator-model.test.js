@@ -4,6 +4,8 @@ import {Vector3} from 'three'
 import {loadModel} from '../src/assets.js'
 import {createDriver} from '../src/motion.js'
 import {avatarBytes,avatarFile,features,expressions} from '../src/creator-model.js'
+import {connectedWardrobe} from '../src/creator-connected.js'
+import {fittedTorso} from '../src/creator-anatomy.js'
 import {bounds,defaults,presets,settings} from '../src/creator-parts.js'
 import {vmd,vrma} from './assets-fixtures.js'
 
@@ -181,6 +183,40 @@ test('CC0-derived body profile is opt-in and has a complete VRM finger rig',asyn
       await actor.setMotion(new File([vrma()],'test.vrma'))
       actor.update(.016,.5,false,true,true)
       near(actor.duration,1)
+    }finally{actor.dispose()}
+  }
+})
+
+test('connected garment shares edges at shoulders and crotch without nonmanifold seams',()=>{
+  const rows=fittedTorso(.46,.82,1,1,false).slice(1)
+  const limbs=[-1,1].map((sign,i)=>({sign,arm:3+i*4,lower:4+i*4,leg:5+i*4,shin:6+i*4,elbow:.25,wrist:.39,x:.05,knee:.26,ankle:.05}))
+  const {vertices,triangles}=connectedWardrobe(rows,{hip:0,spine:1,chest:2,limbs},{h:.487,y:.82,a:.1,build:1,width:1},defaults)
+  const edges=new Map(),adj=vertices.map(()=>new Set())
+  for(const f of triangles)for(let i=0;i<3;i++){
+    const a=f[i],b=f[(i+1)%3],key=[Math.min(a,b),Math.max(a,b)].join(':')
+    assert.notEqual(a,b);const e=edges.get(key)||[0,0];e[0]++;e[1]+=a<b?1:-1;edges.set(key,e)
+    adj[a].add(b);adj[b].add(a)
+  }
+  const seen=new Set([0]),stack=[0]
+  while(stack.length)for(const v of adj[stack.pop()])if(!seen.has(v)){seen.add(v);stack.push(v)}
+  assert.equal(seen.size,vertices.length)
+  for(const [count,direction] of edges.values()){assert.ok(count<=2);if(count===2)assert.equal(direction,0)}
+  assert.equal([...edges.values()].filter(([n])=>n===1).length,32+40+48)
+  assert.ok(vertices.every(v=>v.p.every(Number.isFinite)))
+})
+test('one-piece profile imports and runs walk, sit and dance at extreme proportions',async()=>{
+  for(const d of [presets[4][1],settings({...presets[4][1],heads:4,legs:112,shoulders:80,build:125}),settings({...presets[4][1],heads:7,legs:88,shoulders:120,build:78})]){
+    const actor=await loadModel(avatarFile(d))
+    try{
+      const driver=createDriver(actor),suit=actor.root.getObjectByName('Wardrobe')
+      assert.equal(driver.legs,2);assert.equal(driver.arms,2)
+      for(const attr of ['position','normal','skinWeight'])assert.ok(suit.geometry.attributes[attr].array.every(Number.isFinite))
+      for(const action of ['walk','sit','dance']){
+        for(let i=0;i<20;i++){driver.pose({action,time:i/30,dt:1/30,distance:i/30});actor.update(1/30,i/30,false,true,false)}
+        actor.root.updateMatrixWorld(true)
+        const pos=suit.geometry.attributes.position
+        for(let i=0;i<pos.count;i+=23)assert.ok(suit.getVertexPosition(i,new Vector3()).toArray().every(Number.isFinite))
+      }
     }finally{actor.dispose()}
   }
 })

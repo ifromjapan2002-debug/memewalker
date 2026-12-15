@@ -13,3 +13,7 @@ The optional body profile "自然な人体" is an incremental replacement of the
 ## Scope and limits
 
 This is not a full MakeHuman rig or a continuous full-body skin. The torso is a connected ring mesh resampled from the actual CC0 anatomy, stylized and adapted to the existing T-pose bone hierarchy; shoulder transition, limbs and hands remain original procedural geometry. The new hands have all 30 VRM finger joints. Motion of individual digits, clothing fit, seated penetration, visual quality and device performance require separate evaluation. Existing body mode remains selectable; no storage key migration or new dependencies. SiroinoSotai is a candidate for a full-body asset; download requires BOOTH login, so it is not included.
+
+## Connected garment profile (2)
+
+The new optional 一体型 profile uses a single indexed garment surface for the torso, sleeves and trousers. Shoulder openings are stitched to sleeve rings; both leg loops share a crotch bridge. The topology regression verifies connectedness, consistent winding and the expected five open boundaries (neck, two cuffs and two ankles). Neck, shoes, hands, face, hair and trim remain separate meshes/regions. Skinning transitions across chest/arm, hip/thigh, elbow and knee. The old body modes and their saved identifiers remain unchanged. This is a clothed-body topology, not a fully welded bare human body or a cloth simulation; visual fit and device performance remain to be verified.

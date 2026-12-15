@@ -63,6 +63,15 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
       return [x+w*s,y,z+d*c]
     })
   }
+  function indexed(vertices,triangles){
+    const first=p.length/3
+    const palette=new Map()
+    for(const v of vertices){
+      if(!palette.has(v.color))palette.set(v.color,new Color(v.color))
+      point(v.p,v.bone,palette.get(v.color))
+    }
+    for(const f of triangles)index.push(...f.map(i=>i+first))
+  }
   function rings(bone,color,rows){
     const n=rows[0].length
     if(rows.some(row=>row.length!==n))throw Error('Inconsistent anatomy rings')
@@ -111,7 +120,7 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
     g.morphAttributes.position=changes.map(a=>new BufferAttribute(new Float32Array(a),3))
     return {name,targets,weights,geometry:g}
   }
-  return {ball,loft,rings,stroke,finish,map:fn=>{coordinates=fn},morph:fn=>{change=fn}}
+  return {ball,loft,rings,indexed,stroke,finish,map:fn=>{coordinates=fn},morph:fn=>{change=fn}}
 }
 
 export function faceParts(surface,head,d,radius){
