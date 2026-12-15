@@ -73,27 +73,35 @@ export function frontFringe(head,base,shade,mix,style){
   const columns=84,levels=24,vertices=[],triangles=[];
   const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
   const kind=style.fringe;
+  // Broad, deliberately unequal locks rather than a corrugated fringe.
+  const edges=kind===0?[-1,-.78,-.49,-.10,.24,.58,.80,1]:
+    kind===1?[-1,-.74,-.43,-.14,.18,.45,.73,1]:[-1,-.70,-.32,0,.32,.70,1];
+  const tips=kind===0?[.20,.13,.075,.045,.12,.18,.20]:
+    kind===1?[.15,.12,.16,.13,.14,.12,.17]:[.13,.19,.43,.43,.19,.13];
   const add=(p,color)=>{vertices.push({p,bone:head,color});return vertices.length-1};
   for(const inner of [false,true])for(let j=0;j<=levels;j++){
     const t=j/levels;
     for(let i=0;i<=columns;i++){
       const u=2*i/columns-1, a=Math.abs(u);
-      const phase=kind===0?6.5*(u+1)+.16*Math.sin(u*4):kind===1?7*(u+1):6*(u+1);
-      const ridge=.5+.5*Math.cos(Math.PI*2*phase);
-      const scallop=.5+.5*Math.cos(Math.PI*2*phase+.55);
-      const hem=kind===0?.11+.13*Math.abs(u+.24)+.10*scallop:
-        kind===1?.15+.10*scallop+.05*a:.10+.36*Math.exp(-((u/.31)**2))+.09*scallop;
+      const k=Math.min(tips.length-1,Math.max(0,edges.findIndex((e,i)=>i>0&&u<=e)-1));
+      const f=(u-edges[k])/(edges[k+1]-edges[k]);
+      const ridge=Math.pow(Math.max(0,Math.sin(Math.PI*f)),.82);
+      // Interpolate a shared hem height at every lock boundary. The central
+      // tip is longer and gently rounded; adjacent locks never form cracks.
+      const left=k===0?tips[k]+.075:Math.max(tips[k-1],tips[k])+.078;
+      const right=k===tips.length-1?tips[k]+.075:Math.max(tips[k],tips[k+1])+.078;
+      const hem=f<.5?left+(tips[k]-left)*smooth(f*2):tips[k]+(right-tips[k])*smooth(f*2-1);
       const root=.29+.07*a;
       const polar=root+(Math.acos(hem/1.105)-root)*t;
-      const sweep=kind===0?.17*Math.sin(Math.PI*t)*(1-.65*a):
+      const sweep=kind===0?-.13*(1-t)+.22*Math.sin(Math.PI*t)*(1-.55*a):
         kind===2?.16*u*Math.sin(Math.PI*t):.035*Math.sin(u*4)*Math.sin(Math.PI*t);
       const theta=u*(.70+.35*smooth(t))+sweep;
-      const relief=(.016+.036*ridge)*smooth(t*4)*(1-.60*smooth((t-.8)/.2));
+      const relief=(.015+.047*ridge)*smooth(t*3)*(1-.53*smooth((t-.82)/.18));
       const radius=1.018+relief-(inner?.023:0);
       const y=1.105*Math.cos(polar)-(inner?.002:0);
       const p=[radius*Math.sin(polar)*Math.sin(theta),y,-.035+radius*Math.sin(polar)*Math.cos(theta)];
       const highlight=.24*Math.exp(-(((t-.46-.065*Math.sin(u*4))/.15)**2));
-      const tone=inner?shade(base,.68):mix(shade(base,.80+.20*ridge), '#fff2da',highlight*(.72+.28*ridge));
+      const tone=inner?shade(base,.68):mix(shade(base,.86+.14*ridge*smooth(t*3)), '#fff2da',highlight*(.84+.16*ridge));
       add(p,tone);
     }
   }
