@@ -116,3 +116,41 @@ test('creator avatars accept both VMD and VRMA without losing custom facial morp
     }
   }finally{actor.dispose()}
 })
+
+test('long hair round trips with independent spring chains and a continuous nose morph',async()=>{
+  for(const heads of [4,7]){
+    const d=settings({...defaults,back:3,heads,nose:80})
+    const actor=await loadModel(avatarFile(d))
+    try{
+      const suit=actor.root.getObjectByName('Wardrobe')
+      const face=actor.root.getObjectByName('Face')
+      for(let k=0;k<5;k++){
+        for(let j=0;j<3;j++)assert.ok(suit.skeleton.bones.some(b=>b.name==='longBack'+k+'_'+j))
+      }
+      assert.ok(actor.vrm.springBoneManager.joints.size>=10)
+      for(const g of [suit.geometry,face.geometry]){
+        for(const key of ['position','normal','color','skinWeight'])
+          assert.ok(g.attributes[key].array.every(Number.isFinite),key)
+        assert.ok(g.index.array.every(i=>i<g.attributes.position.count))
+      }
+      const delta=face.geometry.morphAttributes.position[face.morphTargetDictionary.nose]
+      const pos=face.geometry.attributes.position
+      let affected=0
+      for(let i=0;i<delta.count;i++)if(delta.getZ(i)>.0001){
+        affected++
+        assert.ok(pos.getZ(i)>0,'nose must not affect the rear skull')
+      }
+      assert.ok(affected>20,'nose must deform the continuous facial surface')
+      near(face.morphTargetInfluences[face.morphTargetDictionary.nose],.8)
+      const driver=createDriver(actor)
+      for(const action of ['walk','sit','dance']){
+        for(let i=0;i<15;i++){
+          driver.pose({action,time:i/30,distance:i/30,dt:1/30,expression:'happy'})
+          actor.update(1/30,i/30,false,true,false)
+        }
+      }
+      actor.root.updateMatrixWorld(true)
+      assert.ok(suit.skeleton.bones.every(b=>b.matrixWorld.elements.every(Number.isFinite)))
+    }finally{actor.dispose()}
+  }
+})

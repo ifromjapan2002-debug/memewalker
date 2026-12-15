@@ -46,6 +46,26 @@ function hairstyle(g,head,local,r,s,d){
     [.05,1.005,.971,-.199],[.37,.973,.938,-.117],[.62,.858,.853,-.089],
     [.834,.687,.684,-.043],[.969,.512,.52,-.037],[1.075,.251,.26,-.038],[1.112,.003,.003,-.035]
   ],36)
+  // Long hair is an append-only option. The layered locks cover the rear
+  // of the cap without placing flat sheets over the face. Each lock shares
+  // the normal humanoid skin and has its own short spring chain.
+  if(d.back===3){
+    for(let k=-2;k<=2;k++){
+      const t=k/2, a=Math.abs(t), length=3.32-.28*a
+      const path=[[t*.37,.49,-.63],[t*.67,.05,-.92],
+        [t*.78,-.72,-1.04],[t*.91,-1.72,-1.15],
+        [t*1.01,-2.65,-1.27],[t*.91+.045,-length,-1.19]]
+      const [root,mid]=r.spring('longBack'+(k+2)+'_',head,
+        [path[2],path[3],path[5]].map(local),s*.10,1.08)
+      const weight=([,y])=>y>-.72
+        ?[head,root,clamp((.05-y)/.77)]
+        :[root,mid,clamp((-.72-y)/1.65)]
+      // Shade the actual curved surface rather than attaching highlight strips.
+      const tone=([x,y,z])=>mix(shade(base,.72+.07*(k%2===0?1:0)),base,
+        clamp(.42+.32*Math.sin((x-t*.85)*8)+.19*Math.cos(y*1.4)+.12*(z+1)))
+      stroke(weight,tone,path,[.11,.24,.29,.29,.21,.004],16,26,.78)
+    }
+  }
   // Tapered curved locks and thin highlights. The three fringe patterns are
   // separate from the side and back sections.
   for(let k=-3;k<=3;k++){

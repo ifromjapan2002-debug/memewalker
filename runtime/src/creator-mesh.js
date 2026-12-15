@@ -113,19 +113,53 @@ export function faceParts(surface,head,d,radius){
     [.17,.869,.865,-.01],[.37,.844,.83,-.02],[.57,.773,.734,-.025],
     [.753,.628,.598,-.016],[.896,.421,.4,0],[.962,.19,.18,0],[.99,.001,.001,0]
   ]
+  // Shape-preserving cubic interpolation avoids visible rings on the cheeks
+  // and keeps the facial details on exactly the same underlying contour.
+  const slopes=profile.map((row,i)=>[1,2,3].map(k=>{
+    const prev=profile[i-1],next=profile[i+1]
+    const left=prev?(row[k]-prev[k])/(row[0]-prev[0]):null
+    const right=next?(next[k]-row[k])/(next[0]-row[0]):null
+    if(left===null)return right
+    if(right===null)return left
+    if(left*right<=0)return 0
+    const h0=row[0]-prev[0],h1=next[0]-row[0]
+    const w0=2*h1+h0,w1=h1+2*h0
+    return (w0+w1)/(w0/left+w1/right)
+  }))
+  const rowAt=y=>{
+    let i=profile.findIndex(row=>row[0]>y)
+    if(i<0)i=profile.length-1
+    i=Math.max(1,i)
+    const a=profile[i-1],b=profile[i],h=b[0]-a[0]
+    const t=step(a[0],b[0],y),t2=t*t,t3=t2*t
+    return [a[0]+h*t,...[1,2,3].map(k=>
+      (2*t3-3*t2+1)*a[k]+(t3-2*t2+t)*h*slopes[i-1][k-1]
+      +(-2*t3+3*t2)*b[k]+(t3-t2)*h*slopes[i][k-1])]
+  }
+  const smoothProfile=profile.flatMap((a,i)=>i===profile.length-1?[a]:
+    Array.from({length:4},(_,j)=>rowAt(a[0]+(profile[i+1][0]-a[0])*j/4)))
+  // Integrate the nose bridge and tip into the face. Only the front
+  // hemisphere receives this displacement; the rear skull stays unchanged.
+  const nose=(x,y)=>.093*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
+    +.027*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
   const front=(x,y)=>{
-    const i=Math.max(1,profile.findIndex(row=>row[0]>y))
-    const a=profile[i-1],b=profile[i]
-    const q=k=>a[k]+(b[k]-a[k])*step(a[0],b[0],y)
-    return q(3)+q(2)*Math.sqrt(Math.max(0,1-(x/q(1))**2))
+    const [,w,d,z]=rowAt(y)
+    return z+d*Math.sqrt(Math.max(0,1-(x/w)**2))+nose(x,y)
   }
   const contour=([x,y,z])=>{
     const jaw=step(-.31,-.97,y)
     return {width:{world:[x*.076*radius*(1-step(-.16,.53,y))]},
       jaw:{world:[x*.184*jaw*radius,-.079*jaw*radius]}}
   }
-  morph(contour)
-  loft(head,([x,y])=>mix(skin,'#b34949',.11*Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)),profile,44)
+  const transformHead=surface.faceMap
+  const noseWeight=([x,y,z])=>{
+    const [, ,depth,centerZ]=rowAt(y)
+    return step(0,.6,(z-centerZ)/Math.max(.001,depth))*nose(x,y)
+  }
+  surface.map(p=>transformHead([p[0],p[1],p[2]+noseWeight(p)]))
+  morph(p=>({...contour(p),nose:{world:[0,0,noseWeight(p)*radius*.55]}}))
+  loft(head,([x,y])=>mix(skin,'#b34949',.11*Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)),smoothProfile,88)
+  surface.map(transformHead)
   for(const s of [-1,1]){
     morph(([x,y,z])=>({...contour([x,y,z]),ears:[(x-.837*s)*.34,(y+.237)*.29,z*.29]}))
     ball(head,skin,[.858*s,-.237,.015],[.109,.173,.105])
@@ -179,8 +213,6 @@ export function faceParts(surface,head,d,radius){
       [.014,.027,.018,.003],8,10)
     surface.map(transform)
   }
-  morph(([x,y,z])=>({...contour([x,y,z]),nose:[x*.45,(y+.337)*.45,(z-.855)*.6]}))
-  ball(head,shade(skin,1.014),[0,-.336,.849],[.048,.047,.047],12,8)
   const transform=surface.faceMap
   surface.map(([x,y,z])=>transform([x,y,front(x,y)+z]))
   morph(([x,y,z])=>({...contour([x,y,z]),lips:[x*.38],happy:[x*.165,.067*Math.abs(x)/.15],sad:[0,-.067*Math.abs(x)/.15],aa:[0,(y+.552)*3],surprised:[0,(y+.552)*1.5]}))

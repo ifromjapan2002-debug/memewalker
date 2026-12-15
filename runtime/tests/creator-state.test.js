@@ -51,3 +51,9 @@ test('library preserves independent clones, reopens parameters only and rolls ba
   data='[{"id":1,"style":{}},{"id":1,"style":{}}]'
   assert.throws(open)
 })
+
+test('long hair is append-only and old records keep their original hair choice',()=>{
+  for(let back=0;back<4;back++)assert.equal(settings({...defaults,back}).back,back)
+  assert.equal(settings({back:4}).back,defaults.back)
+  assert.equal(settings({height:170}).back,defaults.back)
+})
