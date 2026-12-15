@@ -223,7 +223,10 @@ export function createAutonomy({seed=1}={}){
         return null
       }
       if(!states.has(a.id))states.set(a.id,initial(a.id,seed))
-      const {pose,planned}=advance(states.get(a.id),a,w,control,canPlan)
+      // A prop locks its current participants only. Keep them in the crowd
+      // for collision checks while the other actors continue their routines.
+      const world=a.paused?{...w,tracking:false,dt:0}:w
+      const {pose,planned}=advance(states.get(a.id),a,world,control,canPlan)
       // Later members of this frame see earlier members' accepted positions.
       // At most one bounded search per render tick across the whole cast.
       Object.assign(a,{x:pose.x,z:pose.z,yaw:pose.yaw})

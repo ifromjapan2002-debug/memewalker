@@ -188,3 +188,11 @@ test('interrupting a seat transition suspends contact until tracking is reliable
   sim.w.boxes=[floor,{...seat}]
   close(sim.run(30).at(-1).z,seatPlacement(actor,{...seat},{boxes:[seat]}).z)
 })
+
+test('a held cup pauses just the participant while other characters still move and avoid them',()=>{
+  const held={...actor,id:'two',x:1.4,paused:true}
+  const sim=scenario({actors:[{...actor,personality:'social'},{...held}]})
+  const positions=Array.from({length:120},()=>sim.tick())
+  assert.ok(positions.every(([p,q])=>distance(q,held)===0&&distance(p,q)>radius(held)+radius(actor)))
+  assert.ok(positions.some(([p])=>p.action==='walk'))
+})

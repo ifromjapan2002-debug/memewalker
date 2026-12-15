@@ -25,7 +25,7 @@ function send(obj){
   if(apple)apple.postMessage(obj)
   else if(android)android.postMessage(JSON.stringify(obj))
 }
-let timeout,archiveChoice=null
+let timeout,archiveChoice=null,furnitureUI
 function notify(message,ms=3400){
   clearTimeout(timeout)
   $('toast').textContent=message
@@ -34,6 +34,7 @@ function notify(message,ms=3400){
 }
 const titles={social:'一緒に過ごす',space:'床・家具と着席',consent:'画面を録画',cast:'キャストと素材',layout:'配置とサイズ',moves:'動作とダンス',more:'設定・診断',help:'Meme Walker',article:'アプリ情報',safety:'ゴーグル表示',motionRoles:'振付の割り当て'}
 function show(panel){
+  if(furnitureUI?.marking)furnitureUI.cancel()
   if(panel==='social')syncPartner()
   if(panel==='space')furnitureUI.sync()
   if(panel==='more')syncCamera()
@@ -138,7 +139,7 @@ function interrupt(){
 }
 on('interrupt',interrupt)
 on('halt',interrupt)
-const furnitureUI=furniture({room,camera,context,notify,reset:regroup,seat(i,point){
+furnitureUI=furniture({room,camera,context,notify,reset:regroup,seat(i,point){
   manual()
   stopCompanion()
   change('idle')
@@ -938,21 +939,21 @@ function update(dt){
   const mode=$('mode').value
   const liveMotion=liveActive&&valid?live.sample($('live').value):null
   const automated=mode!=='manual'&&!selfie&&action==='idle'&&companion==='off'
-  const hold=items.busy||items.owner>=0
+  const held=i=>items.owner===i||items.busy&&items.role===i
   const origin=world.position.clone()
   origin.y+=group.position.y
   const item=items.focus?.clone().sub(origin)
   if(automated){
-    const actors=cast.map((a,i)=>({...actorAt(a,i,config),locked:!!a.chair}))
-    latestPoses=autonomy.step({mode,actors,dt:hold||sheet.open?0:dt,
+    const actors=cast.map((a,i)=>({...actorAt(a,i,config),locked:!!a.chair,paused:held(i)}))
+    latestPoses=autonomy.step({mode,actors,dt:sheet.open?0:dt,
       user:env.user,item:item&&{x:item.x,y:item.y,z:item.z,kind:items.kind},boxes:env.boxes,
-      tracking:valid&&playing&&!hold&&!sheet.open,trusted:valid&&!seatAnchor&&!pending&&!split,split})
+      tracking:valid&&playing&&!sheet.open,trusted:valid&&!seatAnchor&&!pending&&!split,split})
   }else latestPoses=[]
   const states=cast.map((a,i)=>{
     let pose=latestPoses[i]
     if(pose){
       a.slot=relativeSlot(pose,config)
-      if(hold&&pose.action!=='sit')pose=null
+      if(held(i)&&pose.action!=='sit')pose=null
     }
     const slot=a.slot||relativeSlot(actorAt(a,i,config),config)
     const size=stature(a)

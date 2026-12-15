@@ -157,6 +157,16 @@ export function createItems(world,notify=()=>{}){
     if(!kind)return
     const recipient=rigs[role],sender=rigs[owner]
     if(!recipient){clear();return}
+    if(visible&&phase==='ready'&&!recipient.active&&!sender){
+      // A character can greet someone while the user still holds the prop.
+      // Keep it reachable without taking control of the character's bones.
+      const eye=V().setFromMatrixPosition(camera.matrixWorld)
+      const depth=Math.max(.085,Math.min(recipient.h*(split?.95:.78),eye.distanceTo(recipient.face())*.68))
+      size=Math.min(recipient.h,depth*(split?.89:1.15))
+      focus=atScreen(camera,split?.39:.25,.73,depth)
+      draw(prop,focus,axis(recipient),size)
+      return
+    }
     if(!visible||!recipient.active||(sender&&!sender.active)){
       prop.visible=false
       if(guest)guest.visible=false

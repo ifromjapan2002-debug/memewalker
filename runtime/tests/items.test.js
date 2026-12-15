@@ -233,3 +233,16 @@ test('feeding an unrigged pet or dragon with a snout uses no fabricated humanoid
   close(wing.rotation.z,0)
   close(tail.rotation.y,0)
 })
+
+test('a user-held prop stays visible during an autonomous greeting but not external playback',()=>{
+  const {items,args,world,tick}=setup()
+  items.spawn('drink')
+  args.actions=['wave']
+  tick(2)
+  assert.equal(world.children[1].visible,true)
+  assert.equal(items.owner,-1)
+  assert.ok(items.focus)
+  args.blocked=true
+  tick(1)
+  assert.equal(world.children[1].visible,false)
+})
