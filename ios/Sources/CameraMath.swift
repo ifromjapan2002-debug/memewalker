@@ -45,6 +45,28 @@ enum SceneMath {
         return Int(unit * Double(count))
     }
 
+    /// Apply the inverse AR display transform to destination pixel centres.
+    /// Plane strides are byte counts and may include independent row padding.
+    static func grid(width: Int, height: Int, bytes: UnsafeRawBufferPointer, row: Int,
+                     quality: UnsafeRawBufferPointer?, qualityRow: Int, cols: Int, rows: Int,
+                     origin: SIMD2<Double>, right: SIMD2<Double>, down: SIMD2<Double>) -> [UInt16]? {
+        guard width > 0, height > 0, cols > 0, rows > 0, row / 4 >= width,
+              bytes.count / row >= height else { return nil }
+        if let quality, qualityRow < width || quality.count / qualityRow < height { return nil }
+        var result = [UInt16](repeating: 0, count: cols * rows)
+        for y in 0..<rows {
+            let line = origin + down * ((Double(y) + 0.5) / Double(rows))
+            for x in 0..<cols {
+                let uv = line + right * ((Double(x) + 0.5) / Double(cols))
+                guard let i = sample(uv.x, count: width), let j = sample(uv.y, count: height) else { continue }
+                let level = quality?[j * qualityRow + i] ?? 1
+                let z = bytes.loadUnaligned(fromByteOffset: j * row + i * 4, as: Float.self)
+                result[y * cols + x] = millimetres(z, confidence: level)
+            }
+        }
+        return result
+    }
+
     // Vertical columns are a collision approximation only. Never draw them as a depth mask.
     struct Cell: Hashable {
         static let width: Float = 0.22

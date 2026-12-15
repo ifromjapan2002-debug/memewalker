@@ -48,3 +48,25 @@ precondition(SceneMath.floorScale(diamond, centre: SIMD2(3, 0), size: SIMD2(2, 2
 precondition(SceneMath.floorScale(diamond.reversed(), centre: SIMD2(3, 0), size: SIMD2(2, 2)) == 0.5)
 precondition(SceneMath.floorScale(diamond, centre: SIMD2(3, 2), size: SIMD2(2, 2)) == 0)
 print("Meme Walker Swift conservative floor-boundary checks passed")
+
+// A padded 3x2 sensor, with one low-confidence pixel, viewed from all orientations.
+let sensor: [Float] = [1, 2, 3, 99, 4, 5, 6, 99]
+let quality: [UInt8] = [1, 0, 2, 0, 0, 2, 1, 1, 0, 0]
+sensor.withUnsafeBytes { z in
+    quality.withUnsafeBytes { levels in
+        func grid(_ o: SIMD2<Double>, _ x: SIMD2<Double>, _ y: SIMD2<Double>,
+                  row: Int = 16, qualityRow: Int = 5) -> [UInt16]? {
+            SceneMath.grid(width: 3, height: 2, bytes: z, row: row, quality: levels, qualityRow: qualityRow,
+                           cols: x.x == 0 ? 2 : 3, rows: x.x == 0 ? 3 : 2, origin: o, right: x, down: y)
+        }
+        let u = SIMD2<Double>(1, 0), v = SIMD2<Double>(0, 1)
+        precondition(grid(.zero, u, v) == [1000, 0, 3000, 4000, 5000, 6000])
+        precondition(grid(u + v, -u, -v) == [6000, 5000, 4000, 3000, 0, 1000])
+        precondition(grid(u, v, -u) == [3000, 6000, 0, 5000, 1000, 4000])
+        precondition(grid(v, -v, u) == [4000, 1000, 5000, 0, 6000, 3000])
+        precondition(grid(.zero, u, v, row: 8) == nil)
+        precondition(grid(.zero, u, v, qualityRow: 6) == nil)
+        precondition(grid(.zero, u, v, qualityRow: 0) == nil)
+    }
+}
+print("Meme Walker Swift padded scene depth and four orientation checks passed")

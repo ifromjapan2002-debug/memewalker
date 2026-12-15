@@ -53,8 +53,11 @@ final class FrontCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
             self.session.addInput(input)
             if self.session.canSetSessionPreset(.hd1280x720) {
                 self.session.sessionPreset = .hd1280x720
-            } else {
+            } else if self.session.canSetSessionPreset(.medium) {
                 self.session.sessionPreset = .medium
+            } else {
+                self.reportError()
+                return
             }
             self.output.alwaysDiscardsLateVideoFrames = true
             self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]

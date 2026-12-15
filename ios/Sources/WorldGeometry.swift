@@ -1,6 +1,7 @@
 import ARKit
 import Metal
 import UIKit
+import simd
 
 /// Depth is screen-space and expires every frame. The sparse navigation boxes are
 /// world-space, keyed to the existing placement anchor, and refreshed at ~3 Hz.
@@ -74,21 +75,20 @@ struct WorldGeometry {
                   CVPixelBufferLockBaseAddress(confidence, .readOnly) == kCVReturnSuccess else { return nil }
         }
         defer { if let confidence { CVPixelBufferUnlockBaseAddress(confidence, .readOnly) } }
-        let quality = confidence.flatMap { CVPixelBufferGetBaseAddress($0) }
-        let stride = confidence.map { CVPixelBufferGetBytesPerRow($0) } ?? 0
-        let w = 96, h = 72
-        var samples = [UInt16](repeating: 0, count: w * h)
-        for y in 0..<h {
-            for x in 0..<w {
-                // ARKit image and UIKit display normalized coordinates both start at top left.
-                let uv = CGPoint(x: (Double(x) + 0.5) / Double(w), y: (Double(y) + 0.5) / Double(h)).applying(transform)
-                guard let i = SceneMath.sample(Double(uv.x), count: width),
-                      let j = SceneMath.sample(Double(uv.y), count: height) else { continue }
-                let level = quality?.load(fromByteOffset: j * stride + i, as: UInt8.self) ?? 1
-                let metres = raw.load(fromByteOffset: j * row + i * 4, as: Float.self)
-                samples[y * w + x] = SceneMath.millimetres(metres, confidence: level)
-            }
+        let bytes = UnsafeRawBufferPointer(start: raw, count: CVPixelBufferGetDataSize(map))
+        var quality: UnsafeRawBufferPointer?
+        var qualityRow = 0
+        if let confidence {
+            guard let q = CVPixelBufferGetBaseAddress(confidence) else { return nil }
+            quality = UnsafeRawBufferPointer(start: q, count: CVPixelBufferGetDataSize(confidence))
+            qualityRow = CVPixelBufferGetBytesPerRow(confidence)
         }
+        let w = 96, h = 72
+        guard let samples = SceneMath.grid(width: width, height: height, bytes: bytes, row: row,
+                                          quality: quality, qualityRow: qualityRow, cols: w, rows: h,
+                                          origin: SIMD2(Double(transform.tx), Double(transform.ty)),
+                                          right: SIMD2(Double(transform.a), Double(transform.b)),
+                                          down: SIMD2(Double(transform.c), Double(transform.d))) else { return nil }
         let base64 = samples.withUnsafeBytes { Data($0).base64EncodedString() }
         return ["w": w, "h": h, "mm": base64]
     }
@@ -176,6 +176,30 @@ struct WorldGeometry {
         let reference = SIMD2<Float>(origin.x, origin.z)
         let nearest = heights.keys.sorted {
             simd_distance_squared($0.centre, reference) < simd_distance_squared($1.centre, reference)
+        }
+        let budget = limit - result.count
+        if nearest.count > budget {
+            // Unsent cells must not become "free" merely because the bridge is full.
+            // Keep only a square in the tracked floor, centred on the placement, with
+            // every corner closer than the nearest omitted column's near edge.
+            let clearance = simd_distance(nearest[budget].centre, reference) - SceneMath.Cell.width * 0.71
+            result = result.compactMap { box -> [String: Any]? in
+                guard box["kind"] as? String == "floor" else { return box }
+                guard let x = box["x"] as? Float, let z = box["z"] as? Float,
+                      let w = box["w"] as? Float, let d = box["d"] as? Float,
+                      let yaw = box["yaw"] as? Float else { return nil }
+                let dx = reference.x - x, dz = reference.y - z
+                let u = abs(dx * cos(yaw) - dz * sin(yaw))
+                let v = abs(dx * sin(yaw) + dz * cos(yaw))
+                let side = min(clearance * 1.41, w - 2 * u, d - 2 * v)
+                guard side >= 0.3 else { return nil }
+                var floor = box
+                floor["x"] = reference.x
+                floor["z"] = reference.y
+                floor["w"] = side
+                floor["d"] = side
+                return floor
+            }
         }
         for cell in nearest.prefix(limit - result.count) {
             let c = cell.centre
