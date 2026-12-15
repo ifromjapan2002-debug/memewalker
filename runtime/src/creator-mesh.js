@@ -146,9 +146,9 @@ export function faceParts(surface,head,d,radius){
   if(refined)for(const row of profile){
     // A softer tapered jaw and a less spherical muzzle in profile.
     const f=Math.exp(-(((row[0]+.65)/.32)**2))
-    row[1]*=1-.13*f
-    row[3]+=.055*Math.exp(-(((row[0]+.89)/.19)**2))
-    row[2]*=1-.035*Math.exp(-(((row[0]+.53)/.15)**2))
+    row[1]*=1-.17*f
+    row[3]+=.062*Math.exp(-(((row[0]+.89)/.19)**2))
+    row[2]*=1-.050*Math.exp(-(((row[0]+.53)/.15)**2))
   }
   // Shape-preserving cubic interpolation avoids visible rings on the cheeks
   // and keeps the facial details on exactly the same underlying contour.
@@ -189,7 +189,9 @@ export function faceParts(surface,head,d,radius){
     +.028*Math.exp(-((x/.22)**2)-(((y+.83)/.13)**2))):0
   const front=(x,y)=>{
     const [,w,d,z]=rowAt(y)
-    return z+d*Math.sqrt(Math.max(0,1-(x/w)**2))+nose(x,y)+relief(x,y)
+    const depth=Math.sqrt(Math.max(0,1-(x/w)**2))
+    // Place details on the same attenuated relief used by the skull mesh.
+    return z+d*depth+(refined?step(0,.6,depth)*nose(x,y)+step(0,.55,depth)*relief(x,y):nose(x,y)+relief(x,y))
   }
   const contour=([x,y,z])=>{
     const jaw=step(-.31,-.97,y)
@@ -203,7 +205,14 @@ export function faceParts(surface,head,d,radius){
   }
   surface.map(p=>transformHead([p[0],p[1],p[2]+noseWeight(p)+step(0,.55,(p[2]-rowAt(p[1])[3])/Math.max(.001,rowAt(p[1])[2]))*relief(p[0],p[1])]))
   morph(p=>({...contour(p),nose:{world:[0,0,noseWeight(p)*radius*.55]}}))
-  loft(head,([x,y,z])=>mix(skin,'#b34949',(refined?(d.makeup===1?.18:.055):.11)*Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)*(refined?step(.18,.65,z):1)),smoothProfile,88)
+  loft(head,([x,y,z])=>{
+    const cheek=Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)
+    if(!refined)return mix(skin,'#b34949',.11*cheek)
+    const front=step(.18,.65,z),noseTint=Math.exp(-((x/.15)**2)-(((y+.34)/.095)**2))
+    const lipTint=Math.exp(-((x/.19)**2)-(((y+.54)/.09)**2))
+    const tint=front*((d.makeup===1?.20:.082)*cheek+.055*noseTint+.022*lipTint)
+    return mix(skin,'#be6258',Math.min(.27,tint))
+  },smoothProfile,88)
   surface.map(transformHead)
   for(const s of [-1,1]){
     morph(([x,y,z])=>({...contour([x,y,z]),ears:[(x-.837*s)*.34,(y+.237)*.29,z*.29]}))
@@ -276,7 +285,14 @@ export function faceParts(surface,head,d,radius){
       }
       surface.indexed(vs,fs)
       ellipse(edge,.139,.150,.041)
-      ellipse(([x,y])=>{const angle=Math.atan2(y-cy,x-cx),r=Math.hypot((x-cx)/.123,(y-cy)/.137);return mix(mix(d.iris,'#102022',.77*step(cy-.10,cy+.12,y)), '#d8e9a7',.27*(1-step(.65,1,r))*Math.max(0,Math.cos(angle*23))*(1-step(cy-.035,cy+.07,y)))},.123,.137,.049)
+      ellipse(([x,y])=>{
+        const angle=Math.atan2(y-cy,x-cx),r=Math.hypot((x-cx)/.123,(y-cy)/.137)
+        const upper=step(cy-.085,cy+.115,y),rim=step(.78,1,r)
+        const fibers=.5+.5*Math.cos(angle*17+.65*Math.sin(angle*7)+r*4)
+        const radial=step(.31,.57,r)*(1-step(.85,1,r))
+        const tone=mix(d.iris,'#101c24',Math.min(.91,.66*upper+.48*rim))
+        return mix(tone,mix(d.iris,'#fff5d4',.56),.33*radial*fibers*(1-upper))
+      },.123,.137,.049)
       ellipse('#172026',.061,.089,.059,.018)
       ellipse('#fffef7',.031,.037,.074,.071,-.047)
       ellipse('#f4fff1',.013,.014,.073,-.060,.054)

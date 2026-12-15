@@ -6,7 +6,7 @@ import {createDriver} from '../src/motion.js'
 import {avatarBytes,avatarFile,features,expressions} from '../src/creator-model.js'
 import {connectedWardrobe} from '../src/creator-connected.js'
 import {bodyLayers,pleatedSkort} from '../src/creator-layers.js'
-import {rearHair} from '../src/creator-hair.js'
+import {rearHair,frontFringe} from '../src/creator-hair.js'
 import {shade,mix} from '../src/creator-mesh.js'
 import {fittedTorso,adultTorso} from '../src/creator-anatomy.js'
 import {bounds,defaults,presets,settings} from '../src/creator-parts.js'
@@ -377,4 +377,30 @@ test('long hairstyle has one closed connected scalp-to-hem surface',()=>{
   assert.equal(seen.size,vertices.length)
   assert.ok(vertices.every(v=>v.p.every(Number.isFinite)))
   assert.ok(vertices.length<11000)
+})
+
+
+test('adult fringe is closed, consistently wound and nondegenerate for all presets',()=>{
+  const hems=[]
+  for(const fringe of [0,1,2]){
+    const {vertices,triangles}=frontFringe(0,'#e6b66c',shade,mix,{fringe})
+    const edges=new Map(),adj=vertices.map(()=>new Set())
+    assert.ok(vertices.length<5000)
+    assert.ok(vertices.every(v=>v.p.every(Number.isFinite)&&v.bone===0))
+    for(const f of triangles){
+      const [a,b,c]=f.map(i=>new Vector3(...vertices[i].p))
+      assert.ok(b.sub(a).cross(c.sub(a)).length()>1e-9)
+      for(let i=0;i<3;i++){
+        const a=f[i],b=f[(i+1)%3],key=[Math.min(a,b),Math.max(a,b)].join(':')
+        const e=edges.get(key)||[0,0];e[0]++;e[1]+=a<b?1:-1;edges.set(key,e)
+        adj[a].add(b);adj[b].add(a)
+      }
+    }
+    for(const [n,d] of edges.values()){assert.equal(n,2);assert.equal(d,0)}
+    const seen=new Set([0]),stack=[0]
+    while(stack.length)for(const n of adj[stack.pop()])if(!seen.has(n)){seen.add(n);stack.push(n)}
+    assert.equal(seen.size,vertices.length)
+    hems.push(vertices[24*85+42].p[1])
+  }
+  assert.equal(new Set(hems).size,3)
 })

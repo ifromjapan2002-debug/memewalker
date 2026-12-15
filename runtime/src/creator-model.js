@@ -5,7 +5,7 @@ import {fittedTorso,adultTorso} from './creator-anatomy.js'
 import {connectedWardrobe} from './creator-connected.js'
 import {bodyLayers,pleatedSkort} from './creator-layers.js'
 import {Color} from 'three'
-import {rearHair} from './creator-hair.js'
+import {rearHair,frontFringe} from './creator-hair.js'
 
 export const features=['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']
 export const expressions=['blink','happy','aa','angry','sad','surprised']
@@ -77,7 +77,10 @@ function hairstyle(g,head,local,r,s,d,chest){
   }
   // Tapered curved locks and thin highlights. The three fringe patterns are
   // separate from the side and back sections.
-  for(let k=-3;k<=3;k++){
+  if(d.bodyProfile===3){
+    const fringe=frontFringe(head,base,shade,mix,d)
+    g.indexed(fringe.vertices,fringe.triangles)
+  }else for(let k=-3;k<=3;k++){
     const t=k/3,x=t*.773
     const bottom=d.fringe===0?.084+.248*Math.abs(t+.36)-.37*t**4:
       d.fringe===1?.207+Math.sin(8*t)*.052-.233*t**4:.503-.56*Math.abs(t)

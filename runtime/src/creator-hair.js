@@ -66,3 +66,48 @@ export function rearHair(head,chest,base,shade,mix){
   for(const {a,b,n} of edges.values())if(n===1)triangles.push([b,a,a+count],[b,a+count,b+count])
   return {vertices,triangles}
 }
+
+export function frontFringe(head,base,shade,mix,style){
+  // A single curved, closed fringe shell. Angular coordinates follow the
+  // forehead; relief and the scalloped hem define the individual locks.
+  const columns=84,levels=24,vertices=[],triangles=[];
+  const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
+  const kind=style.fringe;
+  const add=(p,color)=>{vertices.push({p,bone:head,color});return vertices.length-1};
+  for(const inner of [false,true])for(let j=0;j<=levels;j++){
+    const t=j/levels;
+    for(let i=0;i<=columns;i++){
+      const u=2*i/columns-1, a=Math.abs(u);
+      const phase=kind===0?6.5*(u+1)+.16*Math.sin(u*4):kind===1?7*(u+1):6*(u+1);
+      const ridge=.5+.5*Math.cos(Math.PI*2*phase);
+      const scallop=.5+.5*Math.cos(Math.PI*2*phase+.55);
+      const hem=kind===0?.11+.13*Math.abs(u+.24)+.10*scallop:
+        kind===1?.15+.10*scallop+.05*a:.10+.36*Math.exp(-((u/.31)**2))+.09*scallop;
+      const root=.29+.07*a;
+      const polar=root+(Math.acos(hem/1.105)-root)*t;
+      const sweep=kind===0?.17*Math.sin(Math.PI*t)*(1-.65*a):
+        kind===2?.16*u*Math.sin(Math.PI*t):.035*Math.sin(u*4)*Math.sin(Math.PI*t);
+      const theta=u*(.70+.35*smooth(t))+sweep;
+      const relief=(.016+.036*ridge)*smooth(t*4)*(1-.60*smooth((t-.8)/.2));
+      const radius=1.018+relief-(inner?.023:0);
+      const y=1.105*Math.cos(polar)-(inner?.002:0);
+      const p=[radius*Math.sin(polar)*Math.sin(theta),y,-.035+radius*Math.sin(polar)*Math.cos(theta)];
+      const highlight=.24*Math.exp(-(((t-.46-.065*Math.sin(u*4))/.15)**2));
+      const tone=inner?shade(base,.68):mix(shade(base,.80+.20*ridge), '#fff2da',highlight*(.72+.28*ridge));
+      add(p,tone);
+    }
+  }
+  const stride=columns+1,count=(levels+1)*stride;
+  for(let j=0;j<levels;j++)for(let i=0;i<columns;i++){
+    const a=j*stride+i,b=a+stride,c=a+1,d=b+1;
+    triangles.push([a,b,c],[c,b,d],[a+count,c+count,b+count],[c+count,d+count,b+count]);
+  }
+  // Follow the oriented exterior boundary, then close it against the inner wall.
+  const boundary=[];
+  for(let j=0;j<levels;j++)boundary.push([j*stride,(j+1)*stride]);
+  for(let i=0;i<columns;i++)boundary.push([levels*stride+i,levels*stride+i+1]);
+  for(let j=levels;j>0;j--)boundary.push([j*stride+columns,(j-1)*stride+columns]);
+  for(let i=columns;i>0;i--)boundary.push([i,i-1]);
+  for(const [a,b] of boundary)triangles.push([b,a,a+count],[b,a+count,b+count]);
+  return {vertices,triangles};
+}
