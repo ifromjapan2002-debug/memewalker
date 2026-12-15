@@ -6,13 +6,14 @@ export const parts = {
   sides:['ショート','揺れる束','三つ編み'],
   back:['ボブ','ツインテール','お団子','ロング'],
   jacket:['パーカー','ブルゾン','セーラー','テーラード'],
-  shoes:['スニーカー','ブーツ','ハイカット'],
+  shoes:['スニーカー','ブーツ','ハイカット','ローファー'],
   ornament:['なし','星のピン','丸めがね','ヘッドホン'],
   makeup:['なし','チーク','そばかす','リップ']
 }
 export const bounds = {
   height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
   arms:[85,115,1], legs:[88,112,1], build:[78,125,1],
+  chestFit:[88,112,1],waistFit:[85,115,1],hipFit:[88,115,1],
   width:[-100,100,1], jaw:[-100,100,1], eyeSize:[-100,100,1], eyeSpace:[-100,100,1],
   angle:[-100,100,1], nose:[-100,100,1], lips:[-100,100,1], brows:[-100,100,1], ears:[-100,100,1]
 }
@@ -25,6 +26,7 @@ export const colors = {
 }
 export const defaults = {
   height:158,heads:4.8,shoulders:100,arms:100,legs:100,build:100,
+  chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
   skin:colors.skin[0],hair:colors.hair[0],iris:colors.iris[0],jacketColor:colors.jacketColor[0],trim:colors.trim[0],
   bodyProfile:0,fringe:0,sides:1,back:0,jacket:0,shoes:0,ornament:1,makeup:1
@@ -37,7 +39,7 @@ export const presets = [
     height:148,heads:4.3,build:92,eyeSize:22,jaw:-54,angle:-20,sides:2,back:1,fringe:1,jacket:2,shoes:1,ornament:2,makeup:3}],
   ['成人・ロングヘア',{...defaults,bodyProfile:1,height:160,heads:6.5,legs:109,shoulders:100,build:96,
     hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1}],
-  ['成人・一体型',{...defaults,bodyProfile:2,jacket:3,height:160,heads:6.5,legs:109,shoulders:95,build:96,
+  ['成人・一体型',{...defaults,bodyProfile:2,jacket:3,shoes:3,height:160,heads:6.5,legs:104,shoulders:93,arms:94,build:96,chestFit:102,waistFit:95,hipFit:105,
     hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1}]
 ]
 export function settings(raw={}) {

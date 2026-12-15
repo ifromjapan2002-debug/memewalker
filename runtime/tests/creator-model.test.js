@@ -5,7 +5,7 @@ import {loadModel} from '../src/assets.js'
 import {createDriver} from '../src/motion.js'
 import {avatarBytes,avatarFile,features,expressions} from '../src/creator-model.js'
 import {connectedWardrobe} from '../src/creator-connected.js'
-import {fittedTorso} from '../src/creator-anatomy.js'
+import {fittedTorso,adultTorso} from '../src/creator-anatomy.js'
 import {bounds,defaults,presets,settings} from '../src/creator-parts.js'
 import {vmd,vrma} from './assets-fixtures.js'
 
@@ -229,5 +229,32 @@ test('tailored one-piece adult exports a finite surface and retains the selected
     const g=actor.root.getObjectByName('Wardrobe').geometry
     assert.ok(g.attributes.position.array.every(Number.isFinite))
     assert.ok(g.attributes.normal.array.every(Number.isFinite))
+  }finally{actor.dispose()}
+})
+
+test('adult anatomical sliders alter the intended regions and the collar leaves space for the chin',()=>{
+  const d=presets[4][1],size=.46/d.heads,center=1-1.13*size,shoulder=center-1.84*size
+  assert.ok(center-size-(shoulder+.032)>.01)
+  const rows=(patch)=>adultTorso(.44,shoulder,1,1,false,{...defaults,...patch})
+  const width=(r,j)=>Math.max(...r[j].map(p=>Math.abs(p[0])))
+  const base=rows({})
+  assert.ok(width(rows({hipFit:115}),0)>width(base,0)*1.10)
+  assert.ok(width(rows({waistFit:85}),12)<width(base,12)*.91)
+  assert.ok(width(rows({chestFit:112}),20)>width(base,20)*1.09)
+  for(const r of [base,rows({hipFit:115,waistFit:85,chestFit:112})])
+    assert.ok(r.every(row=>row.every(p=>p.every(Number.isFinite))))
+})
+test('fitted loafers and adult proportions survive VRM reload and seated playback',async()=>{
+  const d=settings({...presets[4][1],shoes:3,chestFit:112,waistFit:85,hipFit:115})
+  const actor=await loadModel(avatarFile(d))
+  try{
+    const driver=createDriver(actor),suit=actor.root.getObjectByName('Wardrobe')
+    for(const action of ['idle','sit','walk','dance']){
+      driver.pose({action,time:.6,distance:.2,dt:.016});actor.update(.016,.6,false,true,false)
+      actor.root.updateMatrixWorld(true)
+      for(let i=0;i<suit.geometry.attributes.position.count;i+=19)
+        assert.ok(suit.getVertexPosition(i,new Vector3()).toArray().every(Number.isFinite))
+    }
+    assert.equal(d.shoes,3)
   }finally{actor.dispose()}
 })

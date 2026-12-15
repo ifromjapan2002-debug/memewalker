@@ -17,7 +17,7 @@ export function connectedWardrobe(rows,rig,dims,style){
       const t=smooth((Math.abs(x)-a*.61)/(a*.51))*smooth((v-y+.067)/.06)
       // Keep the shoulder cap anchored to the chest; the old blend lifted
       // inner shoulder vertices into spikes as the T-pose arms lowered.
-      if(t>0)return [chest,l.arm,t*.12]
+      if(t>0)return [chest,l.arm,t*(.10+.24*smooth((y-v+.008)/.055))]
     }
     return v<h+.065?blend(hip,spine,(v-h+.025)/.09):blend(spine,chest,(v-h-.065)/Math.max(.025,y-h-.12))
   }
@@ -71,7 +71,7 @@ export function connectedWardrobe(rows,rig,dims,style){
     for(let i=i1-1;i>=i0;i--)loop.push(rings[j1][i])
     for(let j=j1-1;j>j0;j--)loop.push(rings[j][i0])
     const armSections=[
-      [a+.016,y-.008,0,.029,.033],[a+.034,y-.003,0,.033,.035],[a+.055,y,0,.035,.035],
+      [a+.015,y-.010,0,.026,.030],[a+.032,y-.006,0,.031,.033],[a+.054,y-.003,0,.033,.034],
       [elbow-.055,y,0,.031,.030],[elbow-.027,y,0,.028,.027],
       [elbow,y,0,.028,.027],[elbow+.027,y,0,.031,.030],
       [elbow+.055,y,0,.028,.027],[wrist-.040,y,0,.023,.024],
@@ -79,7 +79,7 @@ export function connectedWardrobe(rows,rig,dims,style){
     ].map(([x,v,z,ry,rz])=>[sign*x,v,z,ry*build,rz*build])
     tube(loop,'x',armSections,p=>{
       const x=Math.abs(p[0])
-      if(x<a+.069)return blend(chest,arm,(x-a+.004)/.073)
+      if(x<a+.069)return blend(chest,arm,(x-a+.014)/.083)
       return blend(arm,lower,(x-elbow+.043)/.086)
     },coat)
   }

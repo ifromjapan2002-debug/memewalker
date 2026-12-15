@@ -1,7 +1,7 @@
 import {settings} from './creator-parts.js'
 import {meshBuilder,faceParts,shade,mix} from './creator-mesh.js'
 import {encodeModel} from './creator-glb.js'
-import {fittedTorso} from './creator-anatomy.js'
+import {fittedTorso,adultTorso} from './creator-anatomy.js'
 import {connectedWardrobe} from './creator-connected.js'
 
 export const features=['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']
@@ -163,7 +163,10 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     loft(skin,dark,[[floor,w*.96,.064],[floor+.004,w*1.03,.067],[floor+.022,w*1.064,.07]],32)
     loft(skin,trim,[[floor+.011,w*1.06,.07],[floor+.015,w*1.075,.071]],32)
   }
-  if(modern)loft(neck,d.skin,[[y+.016,.031,.031],[y+.036,.027,.029],[headY-.005,.027,.029],[headY,.032,.031]],24)
+  if(connected){
+    const chin=headY-.38*(headY-y)/1.22
+    loft(neck,d.skin,[[y+.021,.028,.027],[y+.035,.024,.025],[Math.max(y+.038,chin),.025,.026],[headY,.029,.029]],28)
+  }else if(modern)loft(neck,d.skin,[[y+.016,.031,.031],[y+.036,.027,.029],[headY-.005,.027,.029],[headY,.032,.031]],24)
   else stroke(neck,d.skin,[[0,y+.007,0],[0,headY,0]],.033,18)
   if(!connected){
   if(!puff&&!sailor)ball(chest,dark,[0,y+.008,-.055],[u*.96,.052,.051])
@@ -232,24 +235,25 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
       sleeve(wrist-.028,wrist+.002,[.024,.022,.020],dark,lower)
       // Palm and tapered digits follow the humanoid hand. Finger names
       // use the VRM 1.0 standard, with distinct distal joints.
-      const skinTone=d.skin
-      stroke(hand,skinTone,[p(wrist-.006),p(wrist+.009),p(wrist+.029),p(wrist+.048)],
-        [.018,.021,.025,.020],20,16,1.38)
+      const skinTone=d.skin,hs=connected?.84:1
+      const hp=(x,v=y,z=0)=>p(wrist+(x-wrist)*hs,y+(v-y)*hs,z*hs)
+      stroke(hand,skinTone,[hp(wrist-.006),hp(wrist+.009),hp(wrist+.029),hp(wrist+.048)],
+        [.018,.021,.025,.020].map(r=>r*hs),20,16,1.38)
       const names=['Index','Middle','Ring','Little'],lens=[.040,.046,.042,.033]
       for(let i=0;i<4;i++){
         const z=(1.5-i)*.013, len=lens[i]
-        const q=[p(wrist+.043,y,z),p(wrist+.043+len*.43,y-.002,z*1.10),
-          p(wrist+.043+len*.76,y-.005,z*1.14),p(wrist+.043+len,y-.009,z*1.15)]
+        const q=[hp(wrist+.043,y,z),hp(wrist+.043+len*.43,y-.002,z*1.10),
+          hp(wrist+.043+len*.76,y-.005,z*1.14),hp(wrist+.043+len,y-.009,z*1.15)]
         const a=joint(names[i]+'Proximal',hand,q[0]),b=joint(names[i]+'Intermediate',a,q[1]),c=joint(names[i]+'Distal',b,q[2])
         const bind=([x])=>{
-          const t=(Math.abs(x)-wrist-.043)/len
+          const t=((Math.abs(x)-wrist)/hs-.043)/len
           return t<.43?[a,b,clamp((t-.26)/.17)]:[b,c,clamp((t-.58)/.18)]
         }
-        stroke(bind,skinTone,q,[.008,.0074,.0064,.002],12,18,.85)
+        stroke(bind,skinTone,q,[.008,.0074,.0064,.002].map(r=>r*hs),12,18,.85)
       }
-      const q=[p(wrist+.012,y-.004,.019),p(wrist+.024,y-.009,.031),p(wrist+.038,y-.015,.039),p(wrist+.052,y-.019,.04)]
+      const q=[hp(wrist+.012,y-.004,.019),hp(wrist+.024,y-.009,.031),hp(wrist+.038,y-.015,.039),hp(wrist+.052,y-.019,.04)]
       const t0=joint('ThumbMetacarpal',hand,q[0]),t1=joint('ThumbProximal',t0,q[1]),t2=joint('ThumbDistal',t1,q[2])
-      stroke(([x])=>Math.abs(x)<wrist+.030?[t0,t1,clamp((Math.abs(x)-wrist-.018)/.012)]:[t1,t2,clamp((Math.abs(x)-wrist-.030)/.010)],skinTone,q,[.012,.010,.008,.003],12,18,.86)
+      stroke(([x])=>{const u=(Math.abs(x)-wrist)/hs;return u<.030?[t0,t1,clamp((u-.018)/.012)]:[t1,t2,clamp((u-.030)/.010)]},skinTone,q,[.012,.010,.008,.003].map(r=>r*hs),12,18,.86)
     }else{
       sleeve(wrist-.035,wrist+.002,[.033,.029,.025],dark,lower)
       sleeve(wrist-.016,wrist-.009,.03,trim,lower)
@@ -257,7 +261,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
       ball(hand,d.skin,p(wrist+.029,y-.008,.022),[.024,.012,.014])
       for(let i=0;i<4;i++)ball(hand,d.skin,p(wrist+.053-(i-1.5)**2*.003,y+.002,(i-1.5)*.0125),[.018,.012,.007],8,6)
     }
-    const x=.048*build,ankle=.052,knee=(h+ankle)*.486
+    const x=.048*build*(connected?d.hipFit/100:1),ankle=.052,knee=connected?ankle+(h-ankle)*.49:(h+ankle)*.486
     const leg=joint('UpperLeg',hip,p(x,h)),shin=joint('LowerLeg',leg,p(x,knee,.006)),foot=joint('Foot',shin,p(x,ankle))
     joint('Toes',foot,p(x,.021,.086))
     // Keep the top of the trousers under the jacket at large build and on
@@ -269,6 +273,13 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
       const path=[p(x,h+.014),p(x,h-.045),p(x,h-.105),p(x,knee+.042,.004),p(x,knee,.006),p(x,knee-.044,.005),p(x,(knee+ankle)*.5),p(x,ankle)]
       stroke(limb,navy,path,[.039,.049,.043,.031,.028,.032,.030,.020].map(v=>v*build),24,40,1.08)
     }else stroke(limb,navy,legPath,[.041*build,.045*build,.036*build,(puff?.04:.032)*build,.024],20,24,1.06)
+    if(d.shoes===3){
+      const sock=navy,brown='#513b32',sole='#302723'
+      loft(shin,sock,[[.036,.025,.026,0,sign*x],[.058,.026,.027,0,sign*x],[.084,.026,.027,0,sign*x],[.111,.027,.029,0,sign*x]],24)
+      loft(foot,sole,[[0,.001,.001,.030,sign*x],[0,.030,.057,.030,sign*x],[.008,.032,.060,.030,sign*x],[.013,.031,.059,.030,sign*x]],32)
+      loft(foot,brown,[[.012,.031,.059,.030,sign*x],[.024,.031,.058,.030,sign*x],[.037,.029,.049,.023,sign*x],[.049,.025,.033,.011,sign*x],[.056,.024,.027,.001,sign*x]],32)
+      stroke(foot,shade(brown,.77),[p(x-.025,.034,.052),p(x,.040,.053),p(x+.025,.034,.052)],.004,10,14)
+    }else{
     const top=[.078,.16,.106][d.shoes]
     const shoe=d.shoes===1?navy:ivory
     loft(shin,d.shoes===1?dark:ivory,[[.034,.031,.033,0,sign*x],[top*.9,.039*build,.041,0,sign*x],
@@ -282,10 +293,11 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
       const v=.061-j*.005,z=.066+j*.013
       stroke(foot,j===0?coat:trim,[p(x-.027,v-.011,z),p(x,v,z),p(x+.027,v-.011,z)],.004)
     }
+    }
   }
   if(connected){
     // Start at the actual hip contour, not the tiny legacy closing cap.
-    const rows=fittedTorso(h-.027,y,build,width,puff).slice(1)
+    const rows=adultTorso(h-.027,y,build,width,puff,d)
     const surface=connectedWardrobe(rows,{hip,spine,chest,limbs},{h,y,a,build,width},d)
     g.indexed(surface.vertices,surface.triangles)
     // Project the garment trim onto the actual ring surface and reuse its
@@ -320,7 +332,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     if(d.jacket===3){
       // Fitted blazer opening and separate lapels. The white shirt narrows
       // toward the waist; lapel outlines follow the body morph.
-      const top=y+.026,mid=y-.010,bottom=y-.105
+      const top=y+.019,mid=y-.012,bottom=y-.105
       panel([[bottom,-.002,.002],[y-.064,-.015,.015],[mid,-.034,.034],[top,-.022,.022]],ivory)
       panel([[bottom,-.004,-.001],[y-.064,-.037,-.014],[mid,-.052,-.032],[top,-.035,-.021]],shade(coat,.62),.0026)
       panel([[bottom,.001,.004],[y-.064,.014,.037],[mid,.032,.052],[top,.021,.035]],shade(coat,.62),.0026)
@@ -346,7 +358,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
 
 export function avatarBytes(input){
   const d=settings(input), scale=d.height/100, r=rig(scale)
-  const size=.46/d.heads, center=1-1.13*size, shoulder=center-1.465*size, h=.00451*d.legs
+  const size=.46/d.heads, center=1-1.13*size, shoulder=center-(d.bodyProfile===2?1.84:1.465)*size, h=.00451*d.legs
   const local=([x,y,z])=>[x*size,y*size+center,z*size]
   const hip=r.joint('hips',null,[0,h,0])
   const spine=r.joint('spine',hip,[0,h+(shoulder-h)*.34,0])

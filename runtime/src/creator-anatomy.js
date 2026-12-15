@@ -31,3 +31,31 @@ export function fittedTorso(floor,shoulder,build,width,puff){
     oval(shoulder+.039,.028,.032))
   return rows
 }
+
+// Fitted adult proportions: separate the anatomical widths from the garment
+// shoulder fit. The original CC0-derived profile remains available unchanged.
+export function adultTorso(floor,shoulder,build,width,puff,style){
+  const rows=fittedTorso(floor,shoulder,build,width,puff).slice(1)
+  const bell=(x,c,w)=>Math.exp(-(((x-c)/w)**2))
+  const chest=(style.chestFit??100)/100,waist=(style.waistFit??100)/100,hip=(style.hipFit??100)/100
+  const end=shoulder-.035
+  for(let j=0;j<rows.length-4;j++){
+    rows[j]=rows[j].map(([x,y,z])=>{
+      const t=Math.max(0,Math.min(1,(y-floor)/(end-floor)))
+      const w=1+(hip-1)*bell(t,.08,.27)+(waist-1)*bell(t,.45,.20)+(chest-1)*bell(t,.84,.24)
+      const depth=1+(hip-1)*.7*bell(t,.08,.31)+(waist-1)*.6*bell(t,.45,.23)+(chest-1)*.9*bell(t,.84,.26)
+      // Preserve the back contour while adding a modest chest contour.
+      const front=Math.max(0,z-.008)
+      const breast=.006*build*bell(t,.78,.21)*bell(Math.abs(x),.038,.040)*(front>.015?1:0)
+      return [x*w,y,z*depth+breast]
+    })
+  }
+  const n=32
+  const ring=(y,w,d,z=0)=>Array.from({length:n},(_,i)=>{const t=i*2*Math.PI/n;return [w*Math.sin(t),y,z+d*Math.cos(t)]})
+  // Sloping shoulder rather than a tall horizontal plateau.
+  rows.splice(-4,4,ring(shoulder-.018,.103*width*build,.058*build,.004),
+    ring(shoulder+.004,.093*width*build,.049*build,.001),
+    ring(shoulder+.018,.057*width*build,.035*build),
+    ring(shoulder+.032,.027,.028))
+  return rows
+}

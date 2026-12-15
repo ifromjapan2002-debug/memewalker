@@ -64,3 +64,10 @@ test('old character records retain the legacy body and proportions',()=>{
   assert.equal(old.bodyProfile,0);assert.equal(old.heads,4.8);assert.equal(old.jacket,2)
   assert.equal(settings({bodyProfile:1}).bodyProfile,1)
 })
+
+test('new adult shape sliders default safely for older records',()=>{
+  const old=settings({bodyProfile:2,heads:6.5,shoes:0})
+  assert.equal(old.chestFit,100);assert.equal(old.waistFit,100);assert.equal(old.hipFit,100)
+  assert.equal(settings({waistFit:0}).waistFit,85)
+  assert.equal(settings({shoes:3}).shoes,3)
+})
