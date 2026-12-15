@@ -1,4 +1,5 @@
 import {build} from 'esbuild'
+import {authoredBanner} from './creator-asset-build.mjs'
 import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises'
 const dist='../dist/'
 await mkdir(dist,{recursive:true})
@@ -13,5 +14,5 @@ await writeFile(dist+'ammo.wasm.js',await read(lib+'js')+'\n// Meme Walker addit
 await build({
   entryPoints:['src/app.js'],bundle:true,outfile:dist+'app.js',format:'iife',
   target:['safari16','chrome102'],legalComments:'eof',minify:true,
-  define:{MW_DOCS:JSON.stringify(docs)}
+  banner:authoredBanner(),define:{MW_DOCS:JSON.stringify(docs)}
 })

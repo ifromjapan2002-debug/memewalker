@@ -1,4 +1,5 @@
 import {settings} from './creator-parts.js'
+import {editAuthoredBase} from './creator-authored.js'
 import {meshBuilder,faceParts,shade,mix} from './creator-mesh.js'
 import {encodeModel} from './creator-glb.js'
 import {fittedTorso,adultTorso} from './creator-anatomy.js'
@@ -439,7 +440,9 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
 }
 
 export function avatarBytes(input){
-  const d=settings(input), scale=d.height/100, r=rig(scale)
+  const d=settings(input)
+  if(d.assetBase===1)return editAuthoredBase(d)
+  const scale=d.height/100, r=rig(scale)
   const size=.46/d.heads, center=1-1.13*size, shoulder=center-(d.bodyProfile>=2?1.84:1.465)*size, h=.00451*d.legs
   const local=([x,y,z])=>[x*size,y*size+center,z*size]
   const hip=r.joint('hips',null,[0,h,0])

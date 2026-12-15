@@ -3,6 +3,7 @@
 export const parts = {
   bodyProfile:['従来','自然な人体','一体型','独立素体'],
   faceBasis:['従来の顔','基準メッシュ'],
+  assetBase:['独自生成','CC0 実メッシュ'],
   fringe:['流し','ラウンド','センター'],
   sides:['ショート','揺れる束','三つ編み'],
   back:['ボブ','ツインテール','お団子','ロング'],
@@ -32,7 +33,7 @@ export const defaults = {
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
   skin:colors.skin[0],hair:colors.hair[0],iris:colors.iris[0],jacketColor:colors.jacketColor[0],trim:colors.trim[0],
-  bodyProfile:0,faceBasis:0,faceShape:0,fringeLength:100,sideLength:100,backLength:100,backVolume:100,skirtLength:100,fringe:0,sides:1,back:0,jacket:0,bottom:0,shoes:0,ornament:1,makeup:1
+  assetBase:0,bodyProfile:0,faceBasis:0,faceShape:0,fringeLength:100,sideLength:100,backLength:100,backVolume:100,skirtLength:100,fringe:0,sides:1,back:0,jacket:0,bottom:0,shoes:0,ornament:1,makeup:1
 }
 export const presets = [
   ['ミント',defaults],
@@ -49,6 +50,7 @@ export const presets = [
 ]
 // Opt-in asset-based preset; previous preset IDs remain stable.
 presets.push(['基準メッシュ・試作',{...presets[5][1],faceBasis:1,faceShape:-35}])
+presets.push(['CC0 実メッシュ・試作',{...defaults,assetBase:1,height:162,heads:6.6,width:0,hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff'}])
 export function settings(raw={}) {
   const out={...defaults}
   for(const [k,[min,max,step]] of Object.entries(bounds)){
@@ -65,5 +67,7 @@ export function randomStyle(rng=Math.random){
   for(const [k,[lo,hi]] of Object.entries(bounds))result[k]=lo+(hi-lo)*(rng()+rng())/2
   for(const [k,palette] of Object.entries(colors))result[k]=pick(palette)
   for(const [k,list] of Object.entries(parts))result[k]=Math.floor(rng()*list.length)
+  // Random procedural presets must not unexpectedly select an authored base.
+  result.assetBase=0
   return settings(result)
 }

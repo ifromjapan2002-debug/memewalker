@@ -810,3 +810,7 @@ obstacle to adoption, that text has been removed.
 ## MakeHuman core anatomy (CC0 1.0)
 
 The optional modern body profile contains 9×32 resampled torso cross-section points derived from the MakeHuman core `base.obj` (not the AGPL program). Original source and provenance: [CreatorAnatomy.md](docs/CreatorAnatomy.md). The upstream asset is CC0 1.0 Universal; no new restrictions are asserted over the upstream CC0 data.
+
+## VRoid Studio beta — Sendagaya Shibu (CC0 1.0)
+
+Source asset: pixiv Inc., `Sendagaya_Shibu.vrm` (17,049,284 bytes; Git blob `233c9070f7bc3e13d2e162774dacccf72baaf566`). Specific beta sample CC0 declaration: https://vroid.pixiv.help/hc/ja/articles/360012381793 ; beta sample list: https://vroid.pixiv.help/hc/ja/articles/4402614652569 . Source mirror: https://github.com/madjin/vrm-samples/tree/master/vroid/beta . CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/ . Only this expressly CC0-released model is included, not VRoid Studio software or its generally licensed current assets. Modified exports retain provenance and CC0 metadata. No endorsement by pixiv is implied.

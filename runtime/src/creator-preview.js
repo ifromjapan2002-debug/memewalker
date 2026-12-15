@@ -68,9 +68,10 @@ export function preview(root,report){
 
   let frame=0,last=0,elapsed=0,actor,driver,face,current,mountedKey,distance=0
   let pending,timer=0,loading=false,closed=false,layout
-  const geometryKey=d=>JSON.stringify(Object.entries(d).filter(([k])=>!features.includes(k)&&k!=='height'))
+  const geometryKey=d=>JSON.stringify(Object.entries(d).filter(([k])=>d.assetBase===1?['assetBase','height','width','hair','iris','jacketColor','trim'].includes(k):!features.includes(k)&&k!=='height'))
   function shape(){
-    for(const key of features)face.morphTargetInfluences[face.morphTargetDictionary[key]]=current[key]/100
+    if(current.assetBase===1||!face?.morphTargetDictionary)return
+    for(const key of features){const i=face.morphTargetDictionary[key];if(i!==undefined)face.morphTargetInfluences[i]=current[key]/100}
   }
   async function rebuild(){
     timer=0

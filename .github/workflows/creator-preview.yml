@@ -24,15 +24,16 @@ jobs:
           mkdir -p ../creator-preview
           node --input-type=module <<'JS'
           import {build} from 'esbuild'
+          import {authoredBanner} from './creator-asset-build.mjs'
           import {chromium} from 'playwright-core'
           import {readFile} from 'node:fs/promises'
           import {execFileSync} from 'node:child_process'
           import assert from 'node:assert/strict'
           const code=(await build({stdin:{contents:`
             import {openCreator} from './src/creator.js'
-            window.MW={native:true,send:()=>{}}
+            window.MW={native:true,send:x=>window.sent=x}
             openCreator({count:1})
-          `,resolveDir:process.cwd()},bundle:true,format:'iife',write:false})).outputFiles[0].text
+          `,resolveDir:process.cwd()},bundle:true,format:'iife',write:false,banner:authoredBanner()})).outputFiles[0].text
           const css=await readFile('src/app.css','utf8')
           const browser=await chromium.launch({executablePath:execFileSync('which',['google-chrome'],{encoding:'utf8'}).trim(),args:['--enable-unsafe-swiftshader']})
           try{
@@ -75,6 +76,23 @@ jobs:
             await field('full').evaluate(e=>e.click())
             await field('pose').selectOption('sit');await p.waitForTimeout(600);await shot('seated')
             await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('dance')
+            // Compare a real, original authored mesh in the same editor.
+            await field('pose').selectOption('idle')
+            await field('preset-7').evaluate(e=>e.click())
+            await ready()
+            await field('full').evaluate(e=>e.click());await shot('authored-front');await turn();await shot('authored-side');await turn();await shot('authored-back')
+            await field('closeup').evaluate(e=>e.click());await shot('authored-face')
+            await field('tab-face').evaluate(e=>e.click())
+            await field('edit-width').evaluate(e=>{e.value=70;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
+            await ready()
+            await field('tab-hair').evaluate(e=>e.click())
+            await field('edit-hair').evaluate(e=>{e.value='#be925d';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
+            await ready();await shot('authored-edited-face')
+            await field('full').evaluate(e=>e.click());await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('authored-dance')
+            await field('keep').evaluate(e=>e.click());await field('name').fill('CC0 test');await field('save').evaluate(e=>e.click())
+            await field('export').evaluate(e=>e.click())
+            await p.waitForFunction(()=>window.sent?.type==='export')
+            assert.equal(await p.evaluate(()=>atob(window.sent.base64.slice(0,8)).slice(0,4)),'glTF')
             assert.deepEqual(errors,[])
           }finally{await browser.close()}
           JS

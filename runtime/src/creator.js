@@ -129,6 +129,7 @@ export async function openCreator({count=1,target=0}={}){
     el('measure').textContent=current.height+' cm'
     for(const [key,refresh] of readers)refresh(current[key])
     viewer.update(current)
+    el('random').disabled=current.assetBase===1
     if(tab==='base')for(const [i,[,preset]] of presets.entries()){
       const chosen=Object.keys(preset).every(k=>preset[k]===current[k])
       el('preset-'+i).setAttribute('aria-pressed',chosen)
@@ -203,7 +204,7 @@ export async function openCreator({count=1,target=0}={}){
         <div class="group"><button id="save">端末に保存</button><button id="copy">複製</button>
          <button id="remove">削除</button></div>
       </div>
-      <div class="line"><button id="export">VRM 1.0 書き出し</button><small>試験機能</small></div>
+      <div class="line"><button id="export">VRM 書き出し</button><small>試験機能</small></div>
       <p>再編集には端末に保存したデータを使います。VRMは試作用です。互換性はアプリによって異なります。公開・再配布の前に利用条件を確認してください。</p>
       <strong>保存したキャラ</strong><div id="library"></div>`
     el('name').value=title
@@ -263,10 +264,16 @@ export async function openCreator({count=1,target=0}={}){
     editor.replaceChildren()
     for(const b of tabs.children)b.setAttribute('aria-current',b.id==='tab-'+tab)
     if(key==='base'){
-      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p>'
+      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>CC0 実メッシュは旧ベータ版サンプル由来の試作です（VRM 0.x）。独自生成プリセットは VRM 1.0。ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p>'
       presets.forEach(([name,d],i)=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
     }else if(key==='records')showLibrary()
-    else for(const k of groups[key][1])field(k)
+    else if(session.style.assetBase===1){
+      const available={face:['width'],color:['iris'],hair:['hair'],figure:['height'],outfit:['jacketColor','trim']}
+      const note=document.createElement('p')
+      note.textContent='CC0 実メッシュ試作：元の形状・衣装・表情・骨格を保持します。表示中の項目だけ編集可能です。色は元のテクスチャへの色調調整です。'
+      editor.append(note)
+      for(const k of available[key]||[])field(k)
+    }else for(const k of groups[key][1])field(k)
     editor.scrollTop=0
     update()
   }

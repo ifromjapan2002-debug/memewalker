@@ -77,3 +77,12 @@ test('independent body and skort are opt-in without migrating old records',()=>{
   assert.equal(settings({bodyProfile:2}).bottom,0)
   assert.equal(settings({bodyProfile:3,bottom:1}).bottom,1)
 })
+
+test('authored preset settings survive local save and legacy records do not opt in',()=>{
+  const a=settings({assetBase:1,width:62,height:175,hair:'#be925d'})
+  let json;const storage={getItem:()=>json,setItem:(k,v)=>{json=v}}
+  library(storage).save(null,'authored',a)
+  assert.deepEqual(library(storage).records[0].style,a)
+  assert.equal(settings({height:170}).assetBase,0)
+  assert.equal(randomStyle(()=>.99).assetBase,0)
+})
