@@ -659,8 +659,8 @@ function onFrame(data){
   lastFrameAt=performance.now()
   frame=data
   if($('depth').checked&&data.tracking==='normal'&&!!data.goggles===split){
-    room.ingest(data,lastFrameAt)
-    occlusion.set(data,lastFrameAt)
+    const metres=occlusion.set(data,lastFrameAt)
+    room.ingest(data,lastFrameAt,seatAnchor||pending?.seat?null:metres)
   }else{room.ingest(null);occlusion.clear()}
   if(pending&&lastFrameAt-pending.started>1800)pending=null
   if(frame.anchor&&pending&&frame.placement!==pending.prior){

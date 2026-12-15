@@ -34,3 +34,24 @@ test('furniture marking rejects horizon, respects elevated seat and orientation'
   assert.equal(floorHit(c,o,.5,.5),null)
   assert.equal(inside({x:0,z:0,yaw:Math.PI/2,w:2,d:.1},p),true)
 })
+
+test('depth builds bounded solids, never a floor, through matching camera pose and asymmetric projection',()=>{
+  const c=new PerspectiveCamera(58,96/72,.01,100)
+  c.setViewOffset(192,72,96,0,96,72)
+  c.position.set(1,1,2)
+  c.lookAt(0,1,2)
+  c.updateMatrixWorld()
+  const frame={projection:c.projectionMatrix.toArray(),view:c.matrixWorldInverse.toArray(),depth:{w:96,h:72},
+    anchor:c.matrix.clone().identity().makeTranslation(0,0,2).toArray(),tracking:'normal'}
+  const room=createRoom()
+  const samples=new Float32Array(96*72).fill(1)
+  room.ingest(frame,100,samples)
+  const origin=new Vector3(0,0,2)
+  const boxes=room.local(origin,110)
+  assert.ok(boxes.length>2&&boxes.length<=48)
+  assert.ok(boxes.every(b=>b.kind==='obstacle'&&Math.abs(b.x)<=b.w&&b.z<=0&&b.y===0))
+  assert.deepEqual(room.local(origin,710),[])
+  samples.fill(0);samples[2]=1
+  room.ingest(frame,800,samples)
+  assert.deepEqual(room.local(origin,810),[])
+})
