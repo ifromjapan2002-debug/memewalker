@@ -33,3 +33,7 @@ The opt-in heroine prototype derives a connected skin core and separate Jacket, 
 ### Visual review follow-up
 
 The first seven-view render of the separate heroine showed washed-out MToon skin, tiny clothing artifacts at the shoulders, and a ragged skirt hem during sitting. Skin now uses the same vertex-colored PBR path as the face (MToon remains on jacket, shorts, socks and skirt). Covered core vertices have a larger inward clearance. The skirt hem has shallower pleats and a continuous three-bone hip/left thigh/right thigh blend across front and back. This does not guarantee collision-free cloth. Hair locks overlap more closely. The new render must be reviewed before asserting visual improvement.
+
+### Refined heroine visual iteration
+
+The latest profile-3 iteration replaces the spherical eye surfaces with a sampled almond aperture, curved iris layers clipped to the lid, slimmer jaw, stronger nose bridge and softer blush. Long hair uses overlapping strands and integrated highlight colors; its spring radius/stiffness are reduced to test a closer drape. Cloth MToon values are adjusted; the skort is slightly shorter and wider, with smoother pleats and earlier thigh weighting. This is a skeletal fit refinement, not collision detection. Existing legacy profiles remain unchanged except cloth MToon settings used only by profile 3. Visual review and regression tests are required.

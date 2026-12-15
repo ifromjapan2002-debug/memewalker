@@ -318,3 +318,24 @@ test('skort shell has closed seams and independently weighted shorts',()=>{
   for(const v of skirt.vertices)near(v.bone.reduce((a,[,w])=>a+w,0),1)
   assert.ok(skirt.vertices.some(v=>v.bone.filter(([,w])=>w>.1).length===3))
 })
+
+test('refined heroine retains live face morphs and bounded skirt geometry',async()=>{
+  const actor=await loadModel(avatarFile(presets[5][1]))
+  try{
+    const face=actor.root.getObjectByName('Face')
+    for(const key of ['blink','eyeSize','eyeSpace','nose','jaw','aa']){
+      const i=face.morphTargetDictionary[key]
+      assert.ok(i>=0)
+      assert.ok(face.geometry.morphAttributes.position[i].array.some(v=>Math.abs(v)>1e-5))
+    }
+    const skirt=actor.root.getObjectByName('Skort')
+    assert.ok(skirt.geometry.attributes.position.count<5000)
+    const driver=createDriver(actor)
+    for(const action of ['sit','dance'])for(let i=0;i<40;i++){
+      driver.pose({action,time:i/30,dt:1/30,distance:i/30})
+      actor.update(1/30,i/30,false,true,false)
+      actor.root.updateMatrixWorld(true)
+      for(let j=0;j<skirt.geometry.attributes.position.count;j+=89)assert.ok(skirt.getVertexPosition(j,new Vector3()).toArray().every(Number.isFinite))
+    }
+  }finally{actor.dispose()}
+})

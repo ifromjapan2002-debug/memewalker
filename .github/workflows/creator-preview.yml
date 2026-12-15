@@ -66,7 +66,7 @@ jobs:
               console.log('PREVIEW_'+name.toUpperCase()+'_JPEG:'+img.toString('base64'))
             }
             await shot('front');await turn();await shot('side');await turn();await shot('back')
-            await field('closeup').evaluate(e=>e.click());await p.waitForTimeout(300);await shot('face')
+            await field('closeup').evaluate(e=>e.click());await p.waitForTimeout(300);await shot('face');await turn();await shot('face-side')
             await field('full').evaluate(e=>e.click())
             await field('pose').selectOption('sit');await p.waitForTimeout(600);await shot('seated')
             await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('dance')

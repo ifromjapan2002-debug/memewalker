@@ -142,10 +142,13 @@ export function faceParts(surface,head,d,radius){
     [.17,.869,.865,-.01],[.37,.844,.83,-.02],[.57,.773,.734,-.025],
     [.753,.628,.598,-.016],[.896,.421,.4,0],[.962,.19,.18,0],[.99,.001,.001,0]
   ]
-  if(d.bodyProfile===3)for(const row of profile){
-    // Slightly narrower lower cheek, retaining the same eye/face projection.
-    const f=Math.exp(-(((row[0]+.61)/.31)**2))
-    row[1]*=1-.065*f
+  const refined=d.bodyProfile===3
+  if(refined)for(const row of profile){
+    // A softer tapered jaw and a less spherical muzzle in profile.
+    const f=Math.exp(-(((row[0]+.65)/.32)**2))
+    row[1]*=1-.13*f
+    row[3]+=.035*Math.exp(-(((row[0]+.92)/.17)**2))
+    row[2]*=1-.035*Math.exp(-(((row[0]+.53)/.15)**2))
   }
   // Shape-preserving cubic interpolation avoids visible rings on the cheeks
   // and keeps the facial details on exactly the same underlying contour.
@@ -174,8 +177,8 @@ export function faceParts(surface,head,d,radius){
     Array.from({length:4},(_,j)=>rowAt(a[0]+(profile[i+1][0]-a[0])*j/4)))
   // Integrate the nose bridge and tip into the face. Only the front
   // hemisphere receives this displacement; the rear skull stays unchanged.
-  const nose=(x,y)=>.093*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
-    +.027*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
+  const nose=(x,y)=>(refined?.127:.093)*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
+    +(refined?.043:.027)*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
   const front=(x,y)=>{
     const [,w,d,z]=rowAt(y)
     return z+d*Math.sqrt(Math.max(0,1-(x/w)**2))+nose(x,y)
@@ -192,7 +195,7 @@ export function faceParts(surface,head,d,radius){
   }
   surface.map(p=>transformHead([p[0],p[1],p[2]+noseWeight(p)]))
   morph(p=>({...contour(p),nose:{world:[0,0,noseWeight(p)*radius*.55]}}))
-  loft(head,([x,y])=>mix(skin,'#b34949',.11*Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)),smoothProfile,88)
+  loft(head,([x,y,z])=>mix(skin,'#b34949',(refined?(d.makeup===1?.18:.055):.11)*Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)*(refined?step(.18,.65,z):1)),smoothProfile,88)
   surface.map(transformHead)
   for(const s of [-1,1]){
     morph(([x,y,z])=>({...contour([x,y,z]),ears:[(x-.837*s)*.34,(y+.237)*.29,z*.29]}))
@@ -209,7 +212,7 @@ export function faceParts(surface,head,d,radius){
     const face=([x,y,z])=>transform(map([x,y,z]))
     surface.map(face)
     morph(contour)
-    if(d.makeup===1){
+    if(d.makeup===1&&!refined){
       patch(mix(skin,'#fc6b72',.32),s*.531,-.373,.012,.124,.044)
       for(let k=0;k<3;k++)stroke(head,mix(skin,'#fdffef',.56),
         [[s*(.48+k*.044),-.39,.022],[s*(.464+k*.044),-.36,.022]],.008,5,2)
@@ -228,15 +231,66 @@ export function faceParts(surface,head,d,radius){
     // Additive eye-size and expression weights can leave the iris visible
     // even with a full blink. Retract it and raise a separate closed lid.
     morph(eye)
-    ball(head,'#fff6ea',[cx,cy,.024],[.202,.172,.021],22,10)
-    ball(head,edge,[cx,cy,.051],[.149,.175,.009],22,10)
-    ball(head,([,y])=>mix(d.iris,'#120b24',.79*step(-.25,.02,y)),[cx,cy,.066],[.127,.149,.009],20,10)
-    ball(head,'#191126',[cx,cy+.025,.082],[.076,.108,.009],16,8)
-    ball(head,'#ffffff',[cx-.053,cy+.084,.096],[.043,.047,.007],10,6)
-    ball(head,'#fff9e6',[cx+.052,cy-.06,.094],[.016,.017,.007],8,5)
-    stroke(head,edge,[[s*.168,-.119,.08],[s*.229,-.008,.085],[s*.36,.047,.085],[s*.51,.015,.081],[s*.56,-.026,.078],[s*.638,.014,.073]],
-      [.004,.013,.023,.026,.028,.002],8,16)
-    stroke(head,edge,[[s*.555,-.05,.067],[s*.586,-.073,.056],[s*.613,-.053,.05]],[.018,.012,.002],7,5)
+    if(refined){
+      // Almond-shaped sclera, with the iris clipped to the same lid aperture.
+      // The vertex samples stay in face coordinates, retaining live morphs.
+      const aperture=x=>{
+        const u=Math.max(-1,Math.min(1,(x-cx)/.235))
+        const arch=Math.pow(Math.max(0,1-u*u),.76),tilt=.035*s*u
+        return [cy-.113*arch+tilt,cy+.145*arch+tilt]
+      }
+      const ellipse=(color,rx,ry,z,dy=0,dx=0)=>{
+        const rings=12,n=48,vertices=[],triangles=[]
+        for(let j=0;j<=rings;j++)for(let i=0;i<n;i++){
+          const a=i*2*Math.PI/n,t=Math.max(.0001,j/rings),x=cx+dx+rx*t*Math.cos(a)
+          const limits=aperture(x),v=cy+dy+ry*t*Math.sin(a)
+          const y=Math.max(limits[0]+.0005,Math.min(limits[1]-.0005,v))
+          const p=[x,y,z+.007*(1-t*t)]
+          vertices.push({p,bone:head,color:typeof color==='function'?color(p):color})
+          if(j<rings){const k=j*n+i,l=j*n+(i+1)%n;triangles.push([k,k+n,l],[l,k+n,l+n])}
+        }
+        surface.indexed(vertices,triangles)
+      }
+      const white=[]
+      for(let j=0;j<=36;j++){
+        const x=cx-.235+.47*j/36,[lo,hi]=aperture(x)
+        const mid=(lo+hi)*.5
+        white.push([x,mid,lo,hi])
+      }
+      const vs=[],fs=[],m=12
+      for(let i=0;i<white.length;i++){
+        const [x,,lo,hi]=white[i]
+        for(let j=0;j<=m;j++){
+          const t=j/m,y=lo+(hi-lo)*t
+          vs.push({p:[x,y,.018+.014*Math.sin(Math.PI*t)*Math.sin(Math.PI*i/36)],bone:head,color:mix('#fff8f0','#aab3c4',.22*t*t)})
+          if(i<white.length-1&&j<m){const k=i*(m+1)+j;fs.push([k,k+m+1,k+1],[k+1,k+m+1,k+m+2])}
+        }
+      }
+      surface.indexed(vs,fs)
+      ellipse(edge,.139,.150,.041)
+      ellipse(([x,y])=>mix(d.iris,'#102022',.78*step(cy-.10,cy+.12,y)),.123,.137,.049)
+      ellipse('#172026',.061,.089,.059,.018)
+      ellipse('#fffef7',.031,.037,.074,.071,-.047)
+      ellipse('#f4fff1',.013,.014,.073,-.060,.054)
+      const lid=Array.from({length:13},(_,i)=>{
+        const x=cx-.235+.47*i/12
+        return [x,aperture(x)[1],.045]
+      })
+      stroke(head,edge,lid,lid.map((_,i)=>.003+.014*Math.sin(Math.PI*i/12)),8,28)
+      const lower=Array.from({length:10},(_,i)=>{const x=cx-.205+.410*i/9;return [x,aperture(x)[0],.025]})
+      stroke(head,mix(skin,edge,.40),lower,.004,7,18)
+      stroke(head,edge,[[s*.555,-.085,.045],[s*.608,-.066,.043],[s*.65,-.027,.04]],[.012,.010,.001],8,10)
+    }else{
+      ball(head,'#fff6ea',[cx,cy,.024],[.202,.172,.021],22,10)
+      ball(head,edge,[cx,cy,.051],[.149,.175,.009],22,10)
+      ball(head,([,y])=>mix(d.iris,'#120b24',.79*step(-.25,.02,y)),[cx,cy,.066],[.127,.149,.009],20,10)
+      ball(head,'#191126',[cx,cy+.025,.082],[.076,.108,.009],16,8)
+      ball(head,'#ffffff',[cx-.053,cy+.084,.096],[.043,.047,.007],10,6)
+      ball(head,'#fff9e6',[cx+.052,cy-.06,.094],[.016,.017,.007],8,5)
+      stroke(head,edge,[[s*.168,-.119,.08],[s*.229,-.008,.085],[s*.36,.047,.085],[s*.51,.015,.081],[s*.56,-.026,.078],[s*.638,.014,.073]],
+        [.004,.013,.023,.026,.028,.002],8,16)
+      stroke(head,edge,[[s*.555,-.05,.067],[s*.586,-.073,.056],[s*.613,-.053,.05]],[.018,.012,.002],7,5)
+    }
     morph(p=>({...eye(p),blink:[0,0,.093]}))
     stroke(head,edge,[[s*.18,-.129,-.047],[s*.31,-.163,-.047],
       [s*.475,-.159,-.047],[s*.585,-.103,-.047]],[.003,.018,.019,.003],8,13)
@@ -251,7 +305,7 @@ export function faceParts(surface,head,d,radius){
   surface.map(([x,y,z])=>transform([x,y,front(x,y)+z]))
   morph(([x,y,z])=>({...contour([x,y,z]),lips:[x*.38],happy:[x*.165,.067*Math.abs(x)/.15],sad:[0,-.067*Math.abs(x)/.15],aa:[0,(y+.552)*3],surprised:[0,(y+.552)*1.5]}))
   stroke(head,lip,[[-.14,-.527,.038],[-.08,-.55,.042],[0,-.558,.044],[.08,-.55,.042],[.14,-.527,.038]],
-    [.007,.015,.017,.015,.007],10,10)
-  ball(head,lip,[0,-.554,.024],[.105,.016,.006],12,5)
+    refined?[.003,.008,.010,.008,.003]:[.007,.015,.017,.015,.007],10,10)
+  ball(head,refined?mix(skin,lip,.62):lip,[0,-.554,.024],refined?[.092,.009,.004]:[.105,.016,.006],12,5)
   surface.map(transform)
 }

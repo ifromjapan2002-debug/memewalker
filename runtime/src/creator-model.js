@@ -58,17 +58,17 @@ function hairstyle(g,head,local,r,s,d){
     for(let k=-count;k<=count;k++){
       const t=k/count, a=Math.abs(t), length=(layered?4.25:3.32)-.28*a+(layered?.12*Math.cos(k*2):0)
       const path=[[t*.37,.49,-.63],[t*.67,.05,-.92],
-        [t*.78,-.72,-1.04],[t*.91,-1.72,layered?-1.00:-1.15],
-        [t*1.01,layered?-3.24:-2.65,layered?-.91:-1.27],[t*.91+.045,-length,layered?-.80:-1.19]]
+        [t*.78,-.72,-1.04],[t*.91,-1.72,layered?-.85:-1.15],
+        [t*1.01,layered?-3.24:-2.65,layered?-.68:-1.27],[t*.91+.045,-length,layered?-.58:-1.19]]
       const [root,mid]=r.spring('longBack'+(k+count)+'_',head,
-        [path[2],path[3],path[5]].map(local),s*.10,1.08)
+        [path[2],path[3],path[5]].map(local),s*(layered?.035:.10),layered?.55:1.08)
       const weight=([,y])=>y>-.72
         ?[head,root,clamp((.05-y)/.77)]
         :[root,mid,clamp((-.72-y)/1.65)]
       // Shade the actual curved surface rather than attaching highlight strips.
       const tone=([x,y,z])=>mix(shade(base,.72+.07*(k%2===0?1:0)),base,
         clamp(.42+.32*Math.sin((x-t*.85)*8)+.19*Math.cos(y*1.4)+.12*(z+1)))
-      stroke(weight,tone,path,layered?[.095,.20,.225,.205,.14,.003]:[.11,.24,.29,.29,.21,.004],16,30,layered?.62:.78)
+      stroke(weight,layered?([x,y,z])=>mix(tone([x,y,z]),light,.30*Math.exp(-(((y+1.23)/.32)**2))):tone,path,layered?[.12,.24,.26,.25,.18,.004]:[.11,.24,.29,.29,.21,.004],20,34,layered?.58:.78)
     }
   }
   // Tapered curved locks and thin highlights. The three fringe patterns are
@@ -81,8 +81,8 @@ function hairstyle(g,head,local,r,s,d){
     const depth=y=>Math.sqrt(Math.max(.04,1-x*x-y*y))
     const path=[[x*.29+f*.48,.985,.26],[x*.69+f*.57,.779,.524-.16*t*t],
       [x*.88+f*.31,.547,depth(.55)*.83+.114],[x,bottom+.11,depth(bottom+.11)*.98],[x-f*.4,bottom,depth(bottom)*.971]]
-    stroke(head,k%2===0?base:shade(base,.92),path,d.bodyProfile===3?[.10,.15,.145,.09,.003]:[.114,.18,.17,.116,.005],16,20,d.bodyProfile===3?.65:.78)
-    stroke(head,light,[1,2,3].map(i=>{
+    stroke(head,d.bodyProfile===3?([x,y])=>mix(shade(base,.87),light,.57*Math.exp(-(((y-.64)/.17)**2))):k%2===0?base:shade(base,.92),path,d.bodyProfile===3?[.10,.15,.145,.09,.003]:[.114,.18,.17,.116,.005],16,20,d.bodyProfile===3?.65:.78)
+    if(d.bodyProfile!==3)stroke(head,light,[1,2,3].map(i=>{
       const [a,b,c]=path[i];return [a-.034,b+.027,c+[0,.111,.135,.081][i]]
     }),[.003,.021,.002],6,9)
   }
