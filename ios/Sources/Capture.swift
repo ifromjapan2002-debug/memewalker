@@ -11,7 +11,8 @@ final class Capture: NSObject, RPScreenRecorderDelegate {
     private var busy = false
     private var stopRequested = false
     private var savingPhoto = false
-    var switchLocked: Bool { busy || savingPhoto || recorder.isRecording }
+    var videoLocked: Bool { busy || recorder.isRecording }
+    var switchLocked: Bool { savingPhoto || videoLocked }
 
     override init() {
         super.init()
@@ -34,7 +35,7 @@ final class Capture: NSObject, RPScreenRecorderDelegate {
     }
 
     func photo(camera: UIImage, overlay: String, split: Bool) {
-        guard !savingPhoto, !busy else { return }
+        guard !switchLocked else { return }
         let prefix = "data:image/png;base64,"
         guard camera.size.width > 0, camera.size.height > 0,
               overlay.hasPrefix(prefix), overlay.utf8.count <= 32 * 1024 * 1024,
@@ -92,7 +93,11 @@ final class Capture: NSObject, RPScreenRecorderDelegate {
             stopRequested = false
             requestPermission { [weak self] in
                 guard let self else { return }
-                guard !self.stopRequested else { self.busy = false; return }
+                guard !self.stopRequested else {
+                    self.busy = false
+                    self.notify?("録画を中止しました。", false)
+                    return
+                }
                 self.recorder.isMicrophoneEnabled = false
                 self.recorder.isCameraEnabled = false
                 self.recorder.startRecording { error in

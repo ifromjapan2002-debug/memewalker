@@ -222,8 +222,8 @@ final class ARCamera implements TextureView.SurfaceTextureListener {
             startIfPossible();
         } else {
             switching = false;
-            output.cameraStopped(selfie, "カメラ停止。追跡をリセットしてください（" +
-                    e.getClass().getSimpleName() + "）。");
+            String recovery = selfie ? "設定から外カメラに戻してください" : "追跡をリセットしてください";
+            output.cameraStopped(selfie, "カメラ停止。" + recovery + "（" + e.getClass().getSimpleName() + "）。");
         }
     }
 

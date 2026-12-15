@@ -9,6 +9,7 @@ import android.content.res.Configuration;
 import android.graphics.*;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.util.Linkify;
 import android.view.*;
 import android.webkit.*;
@@ -29,7 +30,8 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     private LocalCapture capture;
     private boolean resumed, consent, installAsked, installed, permissionAsked, paused;
     private boolean goggles, ready, previewRequested, asking;
-    private boolean selfie, switching, poseEnabled, recording, cameraStopped;
+    private boolean selfie, switching, poseEnabled, recording;
+    private long lastCameraFrame;
     private int photos;
     private volatile boolean destroyed;
     private String pendingMessage;
@@ -245,7 +247,12 @@ public final class MainActivity extends Activity implements ARCamera.Output {
                 if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
                     ar.place(x, y, message.optBoolean("estimated"));
             }
-            case "pause" -> { if (goggles) toggleGoggles(false); paused = true; syncAR(); }
+            case "pause" -> {
+                if (goggles) toggleGoggles(false);
+                paused = true;
+                pauseCapture();
+                syncAR();
+            }
             case "resume" -> {
                 if (paused && !consent && ready) {
                     disclosure();
@@ -255,6 +262,9 @@ public final class MainActivity extends Activity implements ARCamera.Output {
             }
             case "reset" -> {
                 if (!consent) { disclosure(); return; }
+                if (switching || goggles || recording || photos > 0) return;
+                if (selfie) { notifyUser("外カメラに切り替えてください。"); return; }
+                lastCameraFrame = 0;
                 permissionAsked = false;
                 ar.reset();
                 syncAR();
@@ -282,12 +292,13 @@ public final class MainActivity extends Activity implements ARCamera.Output {
             }
             case "goggles" -> toggleGoggles(enabled);
             case "photo" -> {
-                if (switching || cameraStopped) { notifyUser("カメラの起動を確認してください。"); return; }
+                if (!canCapture()) { notifyUser("カメラの起動を確認してください。"); return; }
                 photos++;
                 capture.photo(bounds());
             }
             case "video" -> {
-                if (enabled && (switching || cameraStopped)) {
+                if (enabled && recording) return;
+                if (enabled && !canCapture()) {
                     event("カメラの起動を確認してください。", false, null);
                 } else if (enabled) {
                     recording = true;
@@ -296,6 +307,20 @@ public final class MainActivity extends Activity implements ARCamera.Output {
             }
             case "export" -> export(message);
         }
+    }
+
+    private boolean canCapture() {
+        return ready && resumed && consent && installed && !paused && !switching && !goggles &&
+                !recording && photos == 0 && lastCameraFrame > 0 &&
+                SystemClock.elapsedRealtime() - lastCameraFrame < 1000 &&
+                checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void pauseCapture() {
+        lastCameraFrame = 0;
+        poseEnabled = false;
+        ar.setPose(false);
+        capture.stop();
     }
 
     private Rect bounds() {
@@ -309,7 +334,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
             event("外カメラでのみ使用できます。", null, false);
             return;
         }
-        goggles = enabled && resumed && consent && !paused && installed && web.getWidth() > web.getHeight();
+        goggles = enabled && (goggles || canCapture()) && web.getWidth() > web.getHeight();
         ar.setGoggles(goggles);
         event(goggles ? "左右同一映像。座ったまま使用してください。" :
                 (enabled ? "端末を横向きにしてください。" : "通常表示"), null, goggles);
@@ -427,14 +452,15 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         padHandler.removeCallbacks(padHeartbeat);
         resetPad();
         if (goggles) toggleGoggles(false);
+        pauseCapture();
         syncAR();
-        capture.stop();
         web.onPause();
         super.onPause();
     }
 
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
+        lastCameraFrame = 0;
         capture.stop();
         if (config.orientation != Configuration.ORIENTATION_LANDSCAPE && goggles) toggleGoggles(false);
     }
@@ -457,12 +483,14 @@ public final class MainActivity extends Activity implements ARCamera.Output {
 
     @Override public void frame(String json) {
         if (destroyed || !evaluating.compareAndSet(false, true)) return;
+        long acquired = SystemClock.elapsedRealtime();
         runOnUiThread(() -> {
-            if (destroyed || !ready || paused || !resumed) {
+            if (destroyed || !ready || paused || !resumed || switching || !consent ||
+                    SystemClock.elapsedRealtime() - acquired > 250) {
                 evaluating.set(false);
                 return;
             }
-            cameraStopped = false;
+            lastCameraFrame = acquired;
             web.evaluateJavascript("window.MW && window.MW.frame(" + json + ")",
                     ignored -> evaluating.set(false));
         });
@@ -471,8 +499,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
     @Override public void cameraStopped(boolean front, String message) {
         runOnUiThread(() -> {
             if (destroyed) return;
-            cameraStopped = true;
-            capture.stop();
+            pauseCapture();
             if (goggles) toggleGoggles(false);
             cameraChanged(front, message);
         });
@@ -482,6 +509,7 @@ public final class MainActivity extends Activity implements ARCamera.Output {
         runOnUiThread(() -> {
             if (destroyed) return;
             switching = false;
+            lastCameraFrame = 0;
             selfie = front;
             poseEnabled = false;
             event(message, null, null, selfie);

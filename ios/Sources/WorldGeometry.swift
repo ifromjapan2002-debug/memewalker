@@ -34,7 +34,11 @@ struct WorldGeometry {
 
     mutating func append(to payload: inout [String: Any], frame: ARFrame, viewport: CGSize,
                          orientation: UIInterfaceOrientation, origin: SIMD4<Float>?, tracked: Bool) {
-        guard enabled else { payload["depthMode"] = "深度オフ"; return }
+        guard enabled else {
+            payload["depthMode"] = "深度オフ"
+            payload["boxes"] = []
+            return
+        }
         guard tracked else {
             payload["depthMode"] = "追跡待ち"
             payload["boxes"] = []
@@ -148,7 +152,7 @@ struct WorldGeometry {
         let planes = anchors.compactMap { $0 as? ARPlaneAnchor }
         var result = planes.compactMap { planeBox($0, floor: origin.y) }
         // Losing obstacles while retaining a floor could incorrectly authorize autonomous walking.
-        if result.count > limit {
+        if result.count > limit || (result.count == limit && mesh && anchors.contains(where: { $0 is ARMeshAnchor })) {
             return Array(result.filter { $0["kind"] as? String != "floor" }.prefix(limit))
         }
         guard mesh, result.count < limit else { return result }

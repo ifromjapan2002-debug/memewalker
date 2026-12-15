@@ -119,7 +119,14 @@ final class WalkerController: UIViewController, ARSessionDelegate {
     private var geometry = WorldGeometry()
     private var front: FrontCamera?
     private var stoppingFront = false
+    private var waitingForRecording = false
+    private var lastCameraImage: CFTimeInterval = 0
     private var selfieVisible: Bool { front != nil && preview.selfie.image != nil }
+    private var canCapture: Bool {
+        ready && !analysis && !preview.split && !stoppingFront && !waitingForRecording &&
+        view.window?.windowScene?.activationState == .foregroundActive &&
+        (running || selfieVisible) && lastCameraImage > 0 && CACurrentMediaTime() - lastCameraImage < 1
+    }
     private var poseRequested = false
     private var poseInFlight = false
     private var viewport: FrontCamera.Viewport? {
@@ -181,7 +188,12 @@ final class WalkerController: UIViewController, ARSessionDelegate {
             ])
         }
         capture.notify = { [weak self] message, recording in
-            self?.event(message, recording: recording)
+            guard let self else { return }
+            self.event(message, recording: recording)
+            if self.waitingForRecording && !self.capture.videoLocked {
+                self.waitingForRecording = false
+                self.resumeIfNeeded()
+            }
         }
         loadRenderer()
         let clock = CADisplayLink(target: self, selector: #selector(pollController(_:)))
@@ -239,6 +251,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         padActive = false
         analysis = false
         preview.split = false
+        geometry.request(false)
         web.load(URLRequest(url: BundleHandler.startPage))
     }
 
@@ -260,12 +273,13 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         ar.session.pause()
         running = false
         normal = false
+        lastCameraImage = 0
         capture.stopIfActive()
         if front != nil { stopFront("内カメラを停止しました。") }
     }
 
     func resumeIfNeeded() {
-        guard ready, !analysis, !running, !requestingAccess, front == nil, !stoppingFront,
+        guard ready, !analysis, !running, !requestingAccess, front == nil, !stoppingFront, !waitingForRecording,
               view.window?.windowScene?.activationState == .foregroundActive else { return }
         guard ARWorldTrackingConfiguration.isSupported else {
             event("ARKitの世界追跡に対応したiPhoneが必要です。")
@@ -294,6 +308,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         geometry.configure(configuration)
         let options: ARSession.RunOptions = pendingReset ? [.resetTracking, .removeExistingAnchors] : []
         lastTime = 0
+        lastCameraImage = 0
         frameCount = 0
         normal = false
         pendingReset = false
@@ -350,7 +365,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         case "goggles":
             setGoggles(command["enabled"] as? Bool == true)
         case "photo":
-            guard !preview.split, let png = command["overlay"] as? String,
+            guard canCapture, let png = command["overlay"] as? String,
                   let image = running ? ar.snapshot() : preview.selfie.image else {
                 event("カメラ映像を表示してから撮影してください。")
                 return
@@ -358,7 +373,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
             capture.photo(camera: image, overlay: png, split: false)
         case "video":
             let enabled = command["enabled"] as? Bool == true
-            guard !enabled || (!preview.split && (running || selfieVisible)) else {
+            guard !enabled || canCapture else {
                 event("通常のカメラ表示で録画を開始してください。", recording: false)
                 return
             }
@@ -393,6 +408,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         ar.session.pause()
         running = false
         normal = false
+        lastCameraImage = 0
         preview.selfie.isHidden = false
         let source = FrontCamera(viewport: viewport, deliver: { [weak self] source, viewport, image, pose in
             self?.display(source, viewport, image, pose)
@@ -413,6 +429,7 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         guard viewport == area else { source.setViewport(viewport); return }
         let first = !selfieVisible
         preview.selfie.image = UIImage(cgImage: image)
+        lastCameraImage = CACurrentMediaTime()
         if first { event("内カメラ（左右反転・AR追跡なし）", selfie: true) }
         if !frameInFlight {
             frameInFlight = true
@@ -432,7 +449,10 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         guard let source = front else { return }
         front = nil
         poseRequested = false
-        preview.selfie.isHidden = true
+        lastCameraImage = 0
+        // An interrupted selfie must not expose a paused rear frame (or restart
+        // the rear camera) while ReplayKit is still starting or stopping.
+        waitingForRecording = capture.videoLocked
         preview.selfie.image = nil
         stoppingFront = true
         capture.stopIfActive()
@@ -496,6 +516,8 @@ final class WalkerController: UIViewController, ARSessionDelegate {
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard ready, running, let orientation = view.window?.windowScene?.interfaceOrientation,
               orientation != .unknown, !ar.bounds.isEmpty else { return }
+        lastCameraImage = CACurrentMediaTime()
+        if !preview.selfie.isHidden { preview.selfie.isHidden = true }
         let state = tracking(frame.camera.trackingState)
         if normal && state != "normal" { limitedCount += 1 }
         normal = state == "normal"
@@ -551,6 +573,8 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         guard running else { return }
         if preview.split { setGoggles(false) }
         normal = false
+        lastCameraImage = 0
+        capture.stopIfActive()
         event("ARが中断されました。")
     }
 
@@ -565,6 +589,8 @@ final class WalkerController: UIViewController, ARSessionDelegate {
         if preview.split { setGoggles(false) }
         running = false
         normal = false
+        lastCameraImage = 0
+        capture.stopIfActive()
         if geometry.recover() {
             event("空間認識を水平面のみに切り替えます。")
             resumeIfNeeded()

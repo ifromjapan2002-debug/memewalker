@@ -79,6 +79,7 @@ final class WorldGeometry {
 
     private static JSONArray boxes(Session session, float floorY) throws JSONException {
         JSONArray out = new JSONArray();
+        JSONArray floors = new JSONArray();
         for (Plane plane : session.getAllTrackables(Plane.class)) {
             if (plane.getTrackingState() != TrackingState.TRACKING || plane.getSubsumedBy() != null) continue;
             Pose pose = plane.getCenterPose();
@@ -113,11 +114,16 @@ final class WorldGeometry {
                 } else continue;
             } else continue;
             if (!(h > 0 && w > 0 && d > 0)) continue;
-            out.put(new JSONObject().put("kind", kind).put("x", pose.tx()).put("y", y)
+            // Prioritise all known solids. A full bridge must never turn a
+            // dropped obstacle into a walkable part of an earlier floor.
+            JSONArray dest = kind.equals("floor") ? floors : out;
+            if (dest.length() >= MAX_BOXES) continue;
+            dest.put(new JSONObject().put("kind", kind).put("x", pose.tx()).put("y", y)
                     .put("z", pose.tz()).put("w", w).put("h", h).put("d", d)
                     .put("yaw", Math.atan2(axis[0], axis[2])));
-            if (out.length() == MAX_BOXES) break;
+            if (out.length() == MAX_BOXES) return out;
         }
+        for (int i = 0; i < floors.length() && out.length() < MAX_BOXES; i++) out.put(floors.get(i));
         return out;
     }
 }
