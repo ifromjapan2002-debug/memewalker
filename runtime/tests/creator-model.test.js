@@ -258,3 +258,12 @@ test('fitted loafers and adult proportions survive VRM reload and seated playbac
     assert.equal(d.shoes,3)
   }finally{actor.dispose()}
 })
+
+test('tailored projected panels keep the adult surface within the 16-bit vertex budget',()=>{
+  const d=settings({...presets[4][1],chestFit:112,waistFit:85,hipFit:115})
+  const bytes=avatarBytes(d),size=new DataView(bytes.buffer).getUint32(12,true)
+  const gltf=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+size)))
+  for(const m of gltf.meshes)for(const p of m.primitives){
+    assert.ok(gltf.accessors[p.attributes.POSITION].count<65536)
+  }
+})

@@ -320,30 +320,37 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
       const a=rows[j-1],b=rows[j],t=clamp((v-a[0][1])/(b[0][1]-a[0][1]))
       return [x,v,frontZ(a,x)*(1-t)+frontZ(b,x)*t+offset]
     }
-    const panel=(sections,color,offset=.0018)=>{
-      const vertices=sections.flatMap(([v,left,right])=>[left,right].map(x=>{
-        const p=project(x,v,offset)
+    // Tessellate across and along the opening: a single flat quad between
+    // left/right edges cuts through a convex chest and disappears in the render.
+    const panel=(sections,color,offset=.0035)=>{
+      const samples=[],columns=12
+      for(let i=0;i<sections.length-1;i++){
+        const a=sections[i],b=sections[i+1],n=Math.max(1,Math.ceil((b[0]-a[0])/.0035))
+        for(let j=0;j<n;j++)samples.push(a.map((v,k)=>v+(b[k]-v)*j/n))
+      }
+      samples.push(sections.at(-1))
+      const vertices=samples.flatMap(([v,left,right])=>Array.from({length:columns+1},(_,i)=>{
+        const p=project(left+(right-left)*i/columns,v,offset)
         return {p,bone:surface.weightAt(p),color}
       }))
       const triangles=[]
-      for(let i=0;i<vertices.length-2;i+=2)triangles.push([i,i+1,i+2],[i+1,i+3,i+2])
+      for(let j=0;j<samples.length-1;j++)for(let i=0;i<columns;i++){
+        const a=j*(columns+1)+i,b=a+columns+1
+        triangles.push([a,a+1,b],[a+1,b+1,b])
+      }
       g.indexed(vertices,triangles)
     }
     if(d.jacket===3){
       // Fitted blazer opening and separate lapels. The white shirt narrows
       // toward the waist; lapel outlines follow the body morph.
       const top=y+.019,mid=y-.012,bottom=y-.105
-      panel([[bottom,-.002,.002],[y-.064,-.015,.015],[mid,-.034,.034],[top,-.022,.022]],ivory)
-      panel([[bottom,-.004,-.001],[y-.064,-.037,-.014],[mid,-.052,-.032],[top,-.035,-.021]],shade(coat,.62),.0026)
-      panel([[bottom,.001,.004],[y-.064,.014,.037],[mid,.032,.052],[top,.021,.035]],shade(coat,.62),.0026)
-      const center=project(0,y-.028,.0048)
-      ball(chest,d.trim,center,[.009,.009,.0045],12,8)
-      for(const sign of [-1,1]){
-        const v=y-.028
-        const a=project(0,v,.004),b=project(sign*.031,v+.013,.004),c=project(sign*.031,v-.015,.004)
-        const vertices=[a,b,c].map(p=>({p,bone:surface.weightAt(p),color:d.trim}))
-        g.indexed(vertices,[sign===1?[0,2,1]:[0,1,2]])
-      }
+      panel([[bottom,-.002,.002],[y-.064,-.017,.017],[mid,-.034,.034],[top,-.023,.023]],ivory)
+      panel([[bottom,-.004,-.001],[y-.064,-.037,-.016],[mid,-.052,-.032],[top,-.035,-.022]],shade(coat,.62),.0044)
+      panel([[bottom,.001,.004],[y-.064,.016,.037],[mid,.032,.052],[top,.022,.035]],shade(coat,.62),.0044)
+      const center=project(0,y-.028,.007)
+      panel([[y-.043,-.032,-.029],[y-.034,-.031,-.008],[y-.021,-.031,-.008],[y-.015,-.032,-.030]],d.trim,.006)
+      panel([[y-.043,.029,.032],[y-.034,.008,.031],[y-.021,.008,.031],[y-.015,.030,.032]],d.trim,.006)
+      ball(surface.weightAt(center),d.trim,center,[.008,.008,.004],16,10)
       for(const v of [y-.135,y-.17]){
         const p=project(0,v,.003)
         ball(surface.weightAt(p),d.trim,p,[.0034,.0034,.002],10,6)
