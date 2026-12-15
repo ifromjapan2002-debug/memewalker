@@ -3,7 +3,7 @@ import {meshBuilder,faceParts,shade,mix} from './creator-mesh.js'
 import {encodeModel} from './creator-glb.js'
 import {fittedTorso,adultTorso} from './creator-anatomy.js'
 import {connectedWardrobe} from './creator-connected.js'
-import {bodyLayers,pleatedSkort} from './creator-layers.js'
+import {bodyLayers,pleatedSkort,seatedSkortOffset} from './creator-layers.js'
 import {Color} from 'three'
 import {rearHair,frontFringe} from './creator-hair.js'
 
@@ -182,7 +182,14 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
   }
   if(connected){
     const chin=headY-.38*(headY-y)/1.22
-    flesh.loft(neck,d.skin,[[y+.021,.028,.027],[y+.035,.024,.025],[Math.max(y+.038,chin),.025,.026],[headY,.029,.029]],28)
+    if(separate){
+      const top=Math.max(y+.045,headY)
+      const span=top-y-.020
+      flesh.loft(([x,v])=>[chest,neck,clamp((v-y-.020)/.028)],d.skin,
+        [[y+.020,.033,.032,-.003],[y+.020+span*.24,.026,.027,-.002],
+          [y+.020+span*.55,.0215,.024,-.001],[y+.020+span*.78,.022,.024,.001],
+          [top,.027,.029,.004]],36)
+    }else flesh.loft(neck,d.skin,[[y+.021,.028,.027],[y+.035,.024,.025],[Math.max(y+.038,chin),.025,.026],[headY,.029,.029]],28)
   }else if(modern)loft(neck,d.skin,[[y+.016,.031,.031],[y+.036,.027,.029],[headY-.005,.027,.029],[headY,.032,.031]],24)
   else stroke(neck,d.skin,[[0,y+.007,0],[0,headY,0]],.033,18)
   if(!connected){
@@ -323,7 +330,12 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
     if(separate){
       const fit=bodyLayers(surface,h,limbs[0].knee,d)
       for(const key of ['body','jacket','shorts','socks'])if(fit[key])layer[key].indexed(fit[key].vertices,fit[key].triangles)
-      if(d.bottom===1){const skirt=pleatedSkort(rows,h,hip,limbs,d);layer.skirt.indexed(skirt.vertices,skirt.triangles)}
+      if(d.bottom===1){
+        const skirt=pleatedSkort(rows,h,hip,limbs,d)
+        layer.skirt.morph(p=>({sitDrape:seatedSkortOffset(p,h)}))
+        layer.skirt.indexed(skirt.vertices,skirt.triangles)
+        layer.skirt.morph(null)
+      }
     }else g.indexed(surface.vertices,surface.triangles)
     // Project the garment trim onto the actual ring surface and reuse its
     // skin weights. No fixed-depth decorations floating above the chest.
@@ -347,7 +359,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
     }
     // Tessellate across and along the opening: a single flat quad between
     // left/right edges cuts through a convex chest and disappears in the render.
-    const panel=(sections,color,offset=.0035)=>{
+    const panel=(sections,color,offset=.0035,fold=0)=>{
       const samples=[],columns=12
       for(let i=0;i<sections.length-1;i++){
         const a=sections[i],b=sections[i+1],n=Math.max(1,Math.ceil((b[0]-a[0])/.0035))
@@ -355,13 +367,28 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
       }
       samples.push(sections.at(-1))
       const vertices=samples.flatMap(([v,left,right])=>Array.from({length:columns+1},(_,i)=>{
-        const p=project(left+(right-left)*i/columns,v,offset)
+        const u=i/columns
+        const p=project(left+(right-left)*u,v,offset+fold*Math.sin(Math.PI*u))
         return {p,bone:surface.weightAt(p),color}
       }))
       const triangles=[]
       for(let j=0;j<samples.length-1;j++)for(let i=0;i<columns;i++){
         const a=j*(columns+1)+i,b=a+columns+1
         triangles.push([a,a+1,b],[a+1,b+1,b])
+      }
+      if(fold){
+        // Folded fabric has a back face and sewn edge, not just a decal.
+        const count=vertices.length,front=triangles.slice()
+        for(let i=0;i<count;i++){
+          const v=vertices[i];vertices.push({...v,p:[v.p[0],v.p[1],v.p[2]-.0017],color:shade(color,.70)})
+        }
+        for(const [a,b,c] of front)triangles.push([a+count,c+count,b+count])
+        const edges=new Map()
+        for(const f of front)for(let i=0;i<3;i++){
+          const a=f[i],b=f[(i+1)%3],key=[Math.min(a,b),Math.max(a,b)].join(':')
+          if(edges.has(key))edges.delete(key);else edges.set(key,[a,b])
+        }
+        for(const [a,b] of edges.values())triangles.push([b,a,a+count],[b,a+count,b+count])
       }
       g.indexed(vertices,triangles)
     }
@@ -370,8 +397,16 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
       // toward the waist; lapel outlines follow the body morph.
       const top=y+.019,mid=y-.012,bottom=y-.105
       panel([[bottom,-.002,.002],[y-.064,-.017,.017],[mid,-.034,.034],[top,-.023,.023]],ivory)
-      panel([[bottom,-.004,-.001],[y-.064,-.037,-.016],[mid,-.052,-.032],[top,-.035,-.022]],shade(coat,.62),.0044)
-      panel([[bottom,.001,.004],[y-.064,.016,.037],[mid,.032,.052],[top,.022,.035]],shade(coat,.62),.0044)
+      if(separate){
+        panel([[bottom,-.009,-.002],[y-.067,-.041,-.017],[y-.033,-.060,-.028],[mid,-.045,-.032],[top,-.033,-.021]],shade(coat,.78),.0046,.0042)
+        panel([[bottom,.002,.009],[y-.067,.017,.041],[y-.033,.028,.060],[mid,.032,.045],[top,.021,.033]],shade(coat,.78),.0046,.0042)
+        // Fold-down shirt collar, with two pointed ends.
+        panel([[y-.025,-.026,-.023],[y-.008,-.029,-.007],[top,-.023,-.006]],'#fffaf0',.006,.0023)
+        panel([[y-.025,.023,.026],[y-.008,.007,.029],[top,.006,.023]],'#fffaf0',.006,.0023)
+      }else{
+        panel([[bottom,-.004,-.001],[y-.064,-.037,-.016],[mid,-.052,-.032],[top,-.035,-.022]],shade(coat,.62),.0044)
+        panel([[bottom,.001,.004],[y-.064,.016,.037],[mid,.032,.052],[top,.022,.035]],shade(coat,.62),.0044)
+      }
       const center=project(0,y-.028,.007)
       panel([[y-.043,-.032,-.029],[y-.034,-.031,-.008],[y-.021,-.031,-.008],[y-.015,-.032,-.030]],d.trim,.006)
       panel([[y-.043,.029,.032],[y-.034,.008,.031],[y-.021,.008,.031],[y-.015,.030,.032]],d.trim,.006)
@@ -382,7 +417,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
         panel([[y-.079,.013,.023],[y-.051,.003,.021],[y-.033,.002,.011]],d.trim,.0065)
         // Raised lapel edges and welt pockets follow the torso surface.
         for(const sign of [-1,1]){
-          const edgePath=[[.023,top],[.050,mid],[.035,y-.064],[.004,bottom]].map(([x,v])=>project(sign*x,v,.006))
+          const edgePath=[[.023,top],[.045,mid],[.060,y-.033],[.041,y-.067],[.009,bottom]].map(([x,v])=>project(sign*x,v,.007))
           stroke(surface.weightAt,ivory,edgePath,.0014,8,24)
           const crease=[[.057,y-.034],[.059,y-.071],[.047,y-.104]].map(([x,v])=>project(sign*x,v,.0023))
           stroke(surface.weightAt,shade(coat,.72),crease,[.0006,.0014,.0004],7,18)
@@ -415,7 +450,7 @@ export function avatarBytes(input){
   r.sphere(chest,[0,shoulder-.044,0],.071)
   const body=meshBuilder('Wardrobe',scale)
   const separate=d.bodyProfile===3
-  const layer=separate?Object.fromEntries(Object.entries({body:'Body',jacket:'Jacket',shorts:'Bottom',socks:'Socks',skirt:'Skort',hair:'Hair'}).map(([k,v])=>[k,meshBuilder(v,scale,[],[],k==='hair')])):null
+  const layer=separate?Object.fromEntries(Object.entries({body:'Body',jacket:'Jacket',shorts:'Bottom',socks:'Socks',skirt:'Skort',hair:'Hair'}).map(([k,v])=>[k,meshBuilder(v,scale,k==='skirt'?['sitDrape']:[],k==='skirt'?[0]:[],k==='hair')])):null
   outfit(body,r,d,neck,hip,spine,chest,h,shoulder,center-.62*size,layer)
   hairstyle(separate?layer.hair:body,head,local,r,size,d,chest)
   const face=meshBuilder('Face',scale,[...features,...expressions],

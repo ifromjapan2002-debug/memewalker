@@ -489,3 +489,28 @@ test('refined mouth retains a substantial vertical aa morph and all facial contr
     for(const key of [...features,...expressions])assert.ok(face.morphTargetDictionary[key]>=0)
   }finally{actor.dispose()}
 })
+
+test('seated skort exports a local corrective morph and activates only on bent forward thighs',async()=>{
+  const actor=await loadModel(avatarFile(presets[5][1]))
+  try{
+    const skirt=actor.root.getObjectByName('Skort'),driver=createDriver(actor)
+    const i=skirt.morphTargetDictionary.sitDrape
+    assert.ok(i>=0)
+    const a=skirt.geometry.morphAttributes.position[i]
+    assert.ok(a.array.every(Number.isFinite))
+    assert.ok(a.array.some((x,j)=>j%3===1&&x<-.03))
+    assert.ok(a.array.some((x,j)=>j%3===1&&x>.03))
+    const sample=action=>{
+      for(let j=0;j<35;j++){
+        driver.pose({action,time:j/30,dt:1/30,distance:j/30})
+        actor.update(1/30,j/30,false,true,false)
+      }
+      return skirt.morphTargetInfluences[i]
+    }
+    assert.ok(sample('sit')>.55,'seated activation')
+    assert.ok(sample('idle')<.05,'standing reset')
+    assert.ok(sample('walk')<.15,'walking isolation')
+    actor.update(.016,1,false,false,false)
+    assert.equal(skirt.morphTargetInfluences[i],0)
+  }finally{actor.dispose()}
+})

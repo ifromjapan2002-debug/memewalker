@@ -52,7 +52,7 @@ export function pleatedSkort(rows,h,hip,limbs,style){
       for(let i=0;i<n;i++){
         const a=2*Math.PI*i/n,s=Math.sin(a),c=Math.cos(a)
         // Four samples per pleat: ridge, face, valley, face.
-        const fold=[1,.35,-1,-.35][i%4]*(.001+.005*t)
+        const fold=[1,.35,-1,-.35][i%4]*(.001+.0065*t)
         const rx=wx+(hemX-wx)*t+fold-(inside?.002:0)
         const rz=wz+(hemZ-wz)*t+fold-(inside?.002:0)
         const p=[s*rx,top+(end-top)*t,c*rz+.008]
@@ -60,7 +60,8 @@ export function pleatedSkort(rows,h,hip,limbs,style){
         // The front/back center must blend between both thighs rather than
         // switch bones at the sign of X. This keeps the pleated hem continuous.
         const u=Math.max(0,Math.min(1,.5+s*1.15)),side=u*u*(3-2*u)
-        const weight=.92*t*(2-t)
+        // Front follows the thighs; back drapes primarily from the pelvis.
+        const weight=(.56+.36*Math.max(0,c)+.12*Math.abs(s))*t*(2-t)
         ring.push(add(p,[[hip,1-weight],[left,weight*side],[right,weight*(1-side)]],style.jacketColor))
       }
       ;(inside?inner:outer).push(ring)
@@ -78,4 +79,14 @@ export function pleatedSkort(rows,h,hip,limbs,style){
     quad(outer[levels][i],inner[levels][i],outer[levels][k],inner[levels][k])
   }
   return {vertices,triangles}
+}
+
+// Pose-space corrective shape in the original bind coordinates. Extend the
+// front over the lap, release the sides, and tuck the back toward the seat.
+// The inner and outer wall receive the same continuous field.
+export function seatedSkortOffset([x,y,z],h){
+  const t=Math.max(0,Math.min(1,(h+.035-y)/.154))
+  const e=t*t*(3-2*t),a=Math.atan2(x,z-.008)
+  const front=Math.max(0,Math.cos(a)),back=Math.max(0,-Math.cos(a))
+  return [.022*Math.sin(a)*e,-.050*front*e+.040*back*e,.020*front*e-.012*back*e]
 }

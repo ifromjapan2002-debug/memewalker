@@ -70,13 +70,22 @@ export function connectedWardrobe(rows,rig,dims,style){
     for(let j=j0+1;j<=j1;j++)loop.push(rings[j][i1])
     for(let i=i1-1;i>=i0;i--)loop.push(rings[j1][i])
     for(let j=j1-1;j>j0;j--)loop.push(rings[j][i0])
-    const armSections=[
+    const adult=style.bodyProfile===3
+    const armSections=(adult?[
+      [a+.010,y-.009,0,.029,.033],[a+.028,y-.004,-.001,.034,.035],
+      [a+.050,y-.002,-.001,.034,.033],[a+.076,y,0,.032,.031],
+      [elbow-.055,y,0,.029,.029],[elbow-.027,y,0,.026,.026],
+      [elbow,y,0,.027,.026],[elbow+.024,y,0,.030,.029],
+      [elbow+.048,y,0,.028,.026],[wrist-.040,y,0,.022,.023],
+      [wrist-.014,y,0,.020,.021]
+    ]:[
       [a+.012,y-.011,0,.024,.033],[a+.030,y-.005,0,.030,.034],[a+.054,y-.003,0,.033,.034],
       [elbow-.055,y,0,.031,.030],[elbow-.027,y,0,.028,.027],
       [elbow,y,0,.028,.027],[elbow+.027,y,0,.031,.030],
       [elbow+.055,y,0,.028,.027],[wrist-.040,y,0,.023,.024],
       [wrist-.014,y,0,.021,.022]
-    ].map(([x,v,z,ry,rz])=>[sign*x,v,z,ry*build,rz*build])
+    ]).map(([x,v,z,ry,rz])=>[sign*x,v,z,ry*build,rz*build])
+    if(adult)armSections.sort((a,b)=>sign*(a[0]-b[0]))
     tube(loop,'x',armSections,p=>{
       const x=Math.abs(p[0])
       if(x<a+.069){

@@ -53,7 +53,16 @@ export function adultTorso(floor,shoulder,build,width,puff,style){
   const n=32
   const ring=(y,w,d,z=0)=>Array.from({length:n},(_,i)=>{const t=i*2*Math.PI/n;return [w*Math.sin(t),y,z+d*Math.cos(t)]})
   // Sloping shoulder rather than a tall horizontal plateau.
-  rows.splice(-4,4,ring(shoulder-.018,.103*width*build,.058*build,.004),
+  if(style.bodyProfile===3){
+    const shaped=(y,w,d,z,slope)=>ring(y,w,d,z).map(([x,v,pz])=>
+      [x,v-slope*Math.pow(Math.abs(x)/w,1.5),pz])
+    // Clavicle/trapezius rises toward the neck, while the outer shoulder
+    // drops toward the arm socket. Retain ordered rings at every angle.
+    rows.splice(-4,4,shaped(shoulder-.012,.106*width*build,.059*build,.004,.006),
+      shaped(shoulder+.009,.095*width*build,.050*build,.001,.007),
+      shaped(shoulder+.023,.056*width*build,.036*build,-.001,.005),
+      ring(shoulder+.036,.024,.025,-.002))
+  }else rows.splice(-4,4,ring(shoulder-.018,.103*width*build,.058*build,.004),
     ring(shoulder+.004,.093*width*build,.049*build,.001),
     ring(shoulder+.018,.057*width*build,.035*build),
     ring(shoulder+.032,.027,.028))

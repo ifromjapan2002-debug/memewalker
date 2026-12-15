@@ -170,13 +170,17 @@ export function faceParts(surface,head,d,radius){
     [.753,.628,.598,-.016],[.896,.421,.4,0],[.962,.19,.18,0],[.99,.001,.001,0]
   ]
   const refined=d.bodyProfile===3
-  if(refined)for(const row of profile){
-    // A softer tapered jaw and a less spherical muzzle in profile.
-    const f=Math.exp(-(((row[0]+.65)/.32)**2))
-    row[1]*=1-.15*f
-    row[1]*=1+.026*Math.exp(-(((row[0]+.24)/.19)**2))
-    row[3]+=.038*Math.exp(-(((row[0]+.89)/.19)**2))
-    row[2]*=1-.050*Math.exp(-(((row[0]+.53)/.15)**2))
+  if(refined){
+    // Adult anime head: independent jaw, chin, mouth and brow sections.
+    // Keep the cranial envelope compatible with existing hair and eye controls.
+    profile.splice(0,profile.length,
+      [-1,.005,.008,.29],[-.982,.145,.146,.285],[-.935,.275,.270,.255],
+      [-.868,.398,.396,.207],[-.790,.505,.515,.151],[-.700,.603,.625,.103],
+      [-.610,.686,.686,.073],[-.530,.745,.726,.062],[-.450,.799,.774,.044],
+      [-.350,.845,.817,.022],[-.235,.881,.846,.004],[-.110,.882,.856,-.008],
+      [0,.871,.856,-.014],[.17,.869,.865,-.01],[.37,.844,.83,-.02],
+      [.57,.773,.734,-.025],[.753,.628,.598,-.016],[.896,.421,.4,0],
+      [.962,.19,.18,0],[.99,.001,.001,0])
   }
   // Shape-preserving cubic interpolation avoids visible rings on the cheeks
   // and keeps the facial details on exactly the same underlying contour.
@@ -211,9 +215,9 @@ export function faceParts(surface,head,d,radius){
   // Sculpt continuous orbital hollows, cheekbones, lip cushion and
   // chin transition into the same face surface used to place the eyes.
   const relief=(x,y)=>refined?(
-    -.027*Math.exp(-(((Math.abs(x)-.38)/.22)**2)-(((y+.11)/.14)**2))
+    -.020*Math.exp(-(((Math.abs(x)-.38)/.23)**2)-(((y+.11)/.17)**2))
     +.021*Math.exp(-(((Math.abs(x)-.52)/.20)**2)-(((y+.35)/.15)**2))
-    +.033*Math.exp(-((x/.18)**2)-(((y+.53)/.080)**2))
+    +.039*Math.exp(-((x/.19)**2)-(((y+.53)/.074)**2))
     -.022*Math.exp(-((x/.20)**2)-(((y+.69)/.075)**2))
     +.018*Math.exp(-((x/.22)**2)-(((y+.83)/.13)**2))):0
   const front=(x,y)=>{
