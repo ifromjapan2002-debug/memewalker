@@ -1,0 +1,75 @@
+name: Creator visual checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [development/astra-native]
+    paths: ['.github/workflows/creator-preview.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: runtime
+      - name: Render original adult avatar with Chromium
+        working-directory: runtime
+        run: |
+          mkdir -p ../creator-preview
+          node --input-type=module <<'JS'
+          import {build} from 'esbuild'
+          import {chromium} from 'playwright-core'
+          import {readFile} from 'node:fs/promises'
+          import {execFileSync} from 'node:child_process'
+          import assert from 'node:assert/strict'
+          const code=(await build({stdin:{contents:`
+            import {openCreator} from './src/creator.js'
+            window.MW={native:true,send:()=>{}}
+            openCreator({count:1})
+          `,resolveDir:process.cwd()},bundle:true,format:'iife',write:false})).outputFiles[0].text
+          const css=await readFile('src/app.css','utf8')
+          const browser=await chromium.launch({executablePath:execFileSync('which',['google-chrome'],{encoding:'utf8'}).trim(),args:['--enable-unsafe-swiftshader']})
+          try{
+            const p=await browser.newPage({viewport:{width:440,height:920},deviceScaleFactor:1})
+            const errors=[]
+            p.on('pageerror',e=>errors.push(e.message))
+            await p.route('**/*',r=>r.request().url()==='https://app.test/'?r.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width"><style>'+css+'</style><body></body>'}):r.abort())
+            await p.goto('https://app.test/')
+            await p.addScriptTag({content:code})
+            const field=id=>p.locator('#avatar-creator #'+id)
+            const ready=async()=>{await p.waitForFunction(()=>document.querySelector('#avatar-creator div')?.shadowRoot?.querySelector('#apply')?.disabled===false);await p.waitForTimeout(300)}
+            await ready()
+            await field('preset-4').evaluate(e=>e.click())
+            await ready()
+            await field('full').evaluate(e=>e.click())
+            const canvas=field('portrait')
+            const box=await canvas.boundingBox()
+            const turn=async()=>{
+              const x=box.x+box.width/2,y=box.y+box.height/2
+              await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x-131,y,{steps:12});await p.mouse.up();await p.waitForTimeout(300)
+            }
+            async function shot(name){
+              const img=await canvas.screenshot({path:'../creator-preview/'+name+'.jpg',type:'jpeg',quality:70})
+              assert.ok(img.length>1000)
+              console.log('Preview '+name+' '+img.length+' bytes')
+              if(name==='front')console.log('PREVIEW_JPEG:'+img.toString('base64'))
+            }
+            await shot('front');await turn();await shot('side');await turn();await shot('back')
+            await field('full').evaluate(e=>e.click())
+            await field('pose').selectOption('sit');await p.waitForTimeout(600);await shot('seated')
+            await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('dance')
+            assert.deepEqual(errors,[])
+          }finally{await browser.close()}
+          JS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Creator-visual-checks
+          path: creator-preview/
+          if-no-files-found: error
+          retention-days: 7
