@@ -14,6 +14,7 @@ const groups={
   records:['保存',[]]
 }
 const names={
+  authoredHair:'実メッシュ髪型',authoredOutfit:'実メッシュ衣装',
   faceBasis:'基準形状（独立素体）',faceShape:'卵型 ↔ 丸型（基準メッシュ）',
   fringeLength:'前髪の長さ（独立素体）',sideLength:'横髪の長さ（独立素体・ショート/毛束）',backLength:'後ろ髪の長さ（独立素体・ロング）',backVolume:'後ろ髪の広がり（独立素体・ロング）',skirtLength:'スカート丈（独立素体）',
   width:'輪郭の幅',jaw:'あごの幅',eyeSize:'目の大きさ',eyeSpace:'目の間隔',angle:'目尻の角度',
@@ -128,6 +129,10 @@ export async function openCreator({count=1,target=0}={}){
     el('undo').disabled=!session.canUndo
     el('measure').textContent=current.height+' cm'
     for(const [key,refresh] of readers)refresh(current[key])
+    for(const k of ['fringeLength','sideLength','backLength']){
+      const input=el('edit-'+k)
+      if(input)input.disabled=current.assetBase===1&&current.authoredHair===1
+    }
     viewer.update(current)
     el('random').disabled=current.assetBase!==0
     if(tab==='base')for(const [i,[,preset]] of presets.entries()){
@@ -269,9 +274,9 @@ export async function openCreator({count=1,target=0}={}){
     }else if(key==='records')showLibrary()
     else if(session.style.assetBase!==0){
       const male=session.style.assetBase===2
-      const available={face:['width'],color:['iris'],hair:male?['hair']:['fringeLength','sideLength','backLength','hair'],figure:['height'],outfit:['jacketColor','trim']}
+      const available={face:['width'],color:['iris'],hair:male?['hair']:['authoredHair','fringeLength','sideLength','backLength','hair'],figure:['height'],outfit:male?['jacketColor','trim']:['authoredOutfit','jacketColor','trim']}
       const note=document.createElement('p')
-      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。髪型・衣装の独立交換は未対応です。色は元のテクスチャへの色調調整です。':'CC0 実メッシュ試作：元のメッシュ・衣装・表情を保持します。髪の長さは前髪・横髪・後ろ髪ごとに調整できます（髪型交換ではありません）。色は元のテクスチャへの色調調整です。'
+      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。髪型・衣装の独立交換は未対応です。色は元のテクスチャへの色調調整です。':'CC0 実メッシュ試作：髪型・衣装を独立交換できます。長さ調整は元のボブ専用です。別パーツは骨格に合わせた試験的フィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。'
       editor.append(note)
       for(const k of available[key]||[])field(k)
     }else for(const k of groups[key][1])field(k)

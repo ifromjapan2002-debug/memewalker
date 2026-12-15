@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {authoredBytes,authoredMaleBytes} from '../creator-asset-build.mjs'
+import {authoredBytes,authoredMaleBytes,authoredDonorBytes} from '../creator-asset-build.mjs'
 import {parseAuthored,editAuthoredBase,setAuthoredBase} from '../src/creator-authored.js'
 import {avatarBytes} from '../src/creator-model.js'
 import {presets,settings} from '../src/creator-parts.js'
@@ -111,4 +111,44 @@ test('male CC0 preset uses the distinct authored male skeleton and geometry',()=
   assert.deepEqual(c.materials[2].pbrMetallicRoughness.baseColorFactor.slice(0,3),[50/255,112/255,170/255])
   assert.deepEqual(c.extensions.VRM.humanoid,a.extensions.VRM.humanoid)
   assert.equal(parseAuthored(avatarBytes(d),true).doc.accessors[97].count,7796)
+})
+
+test('CC0 hair and outfit swaps use real donor primitives independently on the same face and skin',()=>{
+  const donor=authoredDonorBytes()
+  setAuthoredBase(donor,3)
+  const {doc:original}=parseAuthored(source),{doc:shino}=parseAuthored(donor)
+  assert.equal(shino.extensions.VRM.meta.title,'Sendagaya Shino')
+  const mesh=(j,id)=>j.meshes[j.nodes[id].mesh]
+  const skinParts=j=>j.meshes[1].primitives.filter(p=>p.material===9)
+  const result={}
+  for(const [name,patch] of Object.entries({hair:{authoredHair:1},outfit:{authoredOutfit:1},both:{authoredHair:1,authoredOutfit:1}})){
+    const {doc:j,bin}=parseAuthored(avatarBytes({...d,...patch}),true)
+    result[name]=j
+    assert.deepEqual(j.meshes[0],original.meshes[0])
+    assert.deepEqual(skinParts(j),skinParts(original))
+    assert.deepEqual(j.extensions.VRM.humanoid,original.extensions.VRM.humanoid)
+    assert.deepEqual(j.extensions.VRM.blendShapeMaster,original.extensions.VRM.blendShapeMaster)
+    assert.equal(j.buffers[0].byteLength,bin.length)
+    assert.match(j.extensions.VRM.meta.reference,/Sendagaya Shino/)
+    for(const n of j.nodes.filter(n=>n.skin!==undefined&&n.mesh!==undefined)){
+      const skin=j.skins[n.skin]
+      assert.equal(new Set(skin.joints).size,skin.joints.length)
+      assert.equal(j.accessors[skin.inverseBindMatrices].count,skin.joints.length)
+      for(const p of j.meshes[n.mesh].primitives){
+        const a=j.accessors[p.attributes.JOINTS_0],v=j.bufferViews[a.bufferView]
+        const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
+        for(let i=0;i<a.count;i++)for(let k=0;k<4;k++)
+          assert.ok(view.getUint16((v.byteOffset||0)+(a.byteOffset||0)+i*(v.byteStride||8)+2*k,true)<skin.joints.length)
+      }
+    }
+    assert.ok(j.bufferViews.every(v=>(v.byteOffset||0)+v.byteLength<=bin.length))
+  }
+  assert.equal(result.hair.accessors[mesh(result.hair,132).primitives[0].attributes.POSITION].count,12832)
+  assert.equal(result.hair.meshes[1].primitives.filter(p=>[10,11,12,13].includes(p.material)).length,4)
+  assert.deepEqual(mesh(result.outfit,132),mesh(original,132))
+  assert.equal(result.outfit.meshes[1].primitives.filter(p=>[10,11,12,13].includes(p.material)).length,0)
+  assert.equal(result.outfit.meshes.find(m=>m.name==='MW Shino outfit').primitives.length,4)
+  assert.ok(result.both.meshes.some(m=>m.name==='MW Shino long hair'))
+  assert.ok(result.both.extensions.VRM.secondaryAnimation.boneGroups.some(g=>g.bones.some(id=>result.both.nodes[id].name.startsWith('MW Shino HairJoint-'))))
+  assert.deepEqual(parseAuthored(avatarBytes(d),true).doc.meshes,original.meshes)
 })

@@ -14,19 +14,20 @@ export function authoredBytes(){
 // The independently CC0-released male beta sample, pinned to an exact
 // upstream revision and Git blob. Fetch only during the build/test, never
 // from the app. An explicit offline file is supported for reproducible builds.
-const maleSHA='99839f8daf465bab05ac0ca7959373468bb9ce35'
-const maleURL='https://raw.githubusercontent.com/madjin/vrm-samples/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Sakurada_Fumiriya.vrm'
-export function authoredMaleBytes(){
+const revision='https://raw.githubusercontent.com/madjin/vrm-samples/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/'
+function pinnedBytes(name,sha1,size,override){
   const verify=b=>{
     const sha=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex')
-    if(b.length!==19342280||sha!==maleSHA)throw Error('CC0 male base integrity failure')
+    if(b.length!==size||sha!==sha1)throw Error('CC0 asset integrity failure: '+name)
     return b
   }
-  if(process.env.MW_CC0_MALE_FILE)return verify(readFileSync(process.env.MW_CC0_MALE_FILE))
-  const cache=join(tmpdir(),'mw-cc0-'+maleSHA+'.vrm')
+  if(override)return verify(readFileSync(override))
+  const cache=join(tmpdir(),'mw-cc0-'+sha1+'.vrm')
   try{return verify(readFileSync(cache))}catch{}
-  const b=verify(execFileSync('curl',['--proto','=https','--fail','--silent','--show-error','--retry','3','--max-time','90',maleURL],{maxBuffer:24_000_000}))
+  const b=verify(execFileSync('curl',['--proto','=https','--fail','--silent','--show-error','--retry','3','--max-time','90',revision+name+'.vrm'],{maxBuffer:24_000_000}))
   writeFileSync(cache,b)
   return b
 }
-export const authoredBanner=()=>({js:'globalThis.__mwAuthoredBase='+JSON.stringify(authoredBytes().toString('base64'))+';globalThis.__mwAuthoredMale='+JSON.stringify(authoredMaleBytes().toString('base64'))+';'})
+export const authoredMaleBytes=()=>pinnedBytes('Sakurada_Fumiriya','99839f8daf465bab05ac0ca7959373468bb9ce35',19342280,process.env.MW_CC0_MALE_FILE)
+export const authoredDonorBytes=()=>pinnedBytes('Sendagaya_Shino','91f7c9e9ec990efb9de305e4c1d0e32a46498830',15074328,process.env.MW_CC0_DONOR_FILE)
+export const authoredBanner=()=>({js:'globalThis.__mwAuthoredBase='+JSON.stringify(authoredBytes().toString('base64'))+';globalThis.__mwAuthoredMale='+JSON.stringify(authoredMaleBytes().toString('base64'))+';globalThis.__mwAuthoredDonor='+JSON.stringify(authoredDonorBytes().toString('base64'))+';'})

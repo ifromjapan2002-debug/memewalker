@@ -1,10 +1,11 @@
+import {composeAuthoredParts} from './creator-authored-parts.js'
 // Direct editing of the pinned CC0 beta VRM. No mesh regeneration.
 // The source is bundled at build time; no runtime network requests.
 const sources=new Map()
 export function setAuthoredBase(bytes,id=1){sources.set(id,bytes)}
 function base(id=1){
   if(!sources.has(id)){
-    const key=id===2?'__mwAuthoredMale':'__mwAuthoredBase'
+    const key=id===3?'__mwAuthoredDonor':id===2?'__mwAuthoredMale':'__mwAuthoredBase'
     const encoded=globalThis[key]
     if(typeof encoded!=='string')throw Error('CC0 素体が同梱されていません')
     const binary=atob(encoded),bytes=new Uint8Array(binary.length)
@@ -20,7 +21,7 @@ export function parseAuthored(bytes,edited=false){
   const n=v.getUint32(12,true),off=28+n,binLength=v.getUint32(20+n,true)
   if(v.getUint32(16,true)!==0x4e4f534a||v.getUint32(24+n,true)!==0x004e4942||off+binLength!==bytes.length)throw Error('Invalid base chunks')
   const doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+n)))
-  if(doc.extensions?.VRM?.meta?.licenseName!=='CC0'||(!edited&&!['Sendagaya Shibu','Sakurada Fumiriya'].includes(doc.extensions.VRM.meta.title)))throw Error('Unverified CC0 base metadata')
+  if(doc.extensions?.VRM?.meta?.licenseName!=='CC0'||(!edited&&!['Sendagaya Shibu','Sakurada Fumiriya','Sendagaya Shino'].includes(doc.extensions.VRM.meta.title)))throw Error('Unverified CC0 base metadata')
   return {doc,bin:bytes.subarray(off)}
 }
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
@@ -101,7 +102,8 @@ function editHairLength(j,bin,d){
   }
 }
 export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
-  const {doc:j,bin:original}=parseAuthored(bytes),bin=new Uint8Array(original)
+  const {doc:j,bin:original}=parseAuthored(bytes)
+  let bin=new Uint8Array(original)
   const {VRM:vrm}=j.extensions
   const male=vrm.meta.title==='Sakurada Fumiriya',sourceTitle=vrm.meta.title
   // Source has shared accessor arrays across material primitives. Edit each
@@ -131,7 +133,7 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
     for(const id of positions)edit(id)
     for(const [id,unit] of normals)edit(id,true,unit)
   }
-  if(!male)editHairLength(j,bin,d)
+  if(!male&&!d.authoredHair)editHairLength(j,bin,d)
   // Preserve the original textures and MToon settings, tint only selected
   // materials. White means no tint. The source's second hair material is
   // an accessory/overlay and is intentionally left alone.
@@ -147,6 +149,11 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
       m.pbrMetallicRoughness.baseColorFactor=[...c,old[3]]
     }
   }
+  if(sourceTitle==='Sendagaya Shibu'&&(d.authoredHair===1||d.authoredOutfit===1)){
+    const donor=parseAuthored(base(3))
+    if(donor.doc.extensions.VRM.meta.title!=='Sendagaya Shino')throw Error('Unexpected part donor')
+    bin=composeAuthoredParts(j,bin,donor.doc,donor.bin,d)
+  }
   // A shared scene wrapper scales the entire skeleton and its meshes
   // together, preserving skin-space relationships.
   const scale=(d.height??(male?192:162))/100/(male?1.92155373:1.615961288831)
@@ -157,7 +164,7 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
   }
   vrm.meta.title='Meme Walker CC0 base edit'
   vrm.meta.author='pixiv Inc.; edited in Meme Walker'
-  vrm.meta.reference=sourceTitle+' / VRoid Studio beta / CC0'
+  vrm.meta.reference=sourceTitle+((sourceTitle==='Sendagaya Shibu'&&(d.authoredHair===1||d.authoredOutfit===1))?' + Sendagaya Shino':'')+' / VRoid Studio beta / CC0'
   const json=new TextEncoder().encode(JSON.stringify(j)),n=Math.ceil(json.length/4)*4
   const out=new Uint8Array(28+n+bin.length),v=new DataView(out.buffer)
   for(const [i,x] of [[0,0x46546c67],[4,2],[8,out.length],[12,n],[16,0x4e4f534a],[20+n,bin.length],[24+n,0x004e4942]])v.setUint32(i,x,true)

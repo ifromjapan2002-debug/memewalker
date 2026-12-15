@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [development/astra-native]
-    paths: ['.github/workflows/creator-preview.yml', 'runtime/src/creator-*.js']
+    paths: ['.github/workflows/creator-preview.yml', 'runtime/src/creator-*.js', 'runtime/creator-asset-build.mjs']
 permissions:
   contents: read
 jobs:
@@ -89,6 +89,26 @@ jobs:
             await field('edit-hair').evaluate(e=>{e.value='#be925d';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await ready();await shot('authored-edited-face')
             await field('full').evaluate(e=>e.click());await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('authored-dance')
+            await field('pose').selectOption('idle')
+            await field('tab-base').evaluate(e=>e.click())
+            await field('preset-7').evaluate(e=>e.click());await ready()
+            await field('tab-hair').evaluate(e=>e.click())
+            await field('authoredHair-1').evaluate(e=>e.click());await ready()
+            await field('full').evaluate(e=>e.click());await shot('swap-hair-front');await turn();await shot('swap-hair-side');await turn();await shot('swap-hair-back')
+            await field('authoredHair-0').evaluate(e=>e.click());await ready()
+            await field('tab-outfit').evaluate(e=>e.click())
+            await field('authoredOutfit-1').evaluate(e=>e.click());await ready()
+            await field('full').evaluate(e=>e.click());await shot('swap-outfit-front');await turn();await shot('swap-outfit-side')
+            await field('tab-hair').evaluate(e=>e.click())
+            await field('authoredHair-1').evaluate(e=>e.click());await ready()
+            await field('full').evaluate(e=>e.click());await shot('swap-both-front')
+            await field('pose').selectOption('sit');await p.waitForTimeout(600);await shot('swap-both-seated')
+            await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('swap-both-dance')
+            await field('pose').selectOption('idle');await field('tab-base').evaluate(e=>e.click())
+            await field('preset-8').evaluate(e=>e.click());await ready()
+            await field('full').evaluate(e=>e.click());await shot('male-front');await turn();await shot('male-side');await turn();await shot('male-back')
+            await field('closeup').evaluate(e=>e.click());await shot('male-face')
+            await field('full').evaluate(e=>e.click());await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('male-dance')
             await field('keep').evaluate(e=>e.click());await field('name').fill('CC0 test');await field('save').evaluate(e=>e.click())
             await field('export').evaluate(e=>e.click())
             await p.waitForFunction(()=>window.sent?.type==='export')

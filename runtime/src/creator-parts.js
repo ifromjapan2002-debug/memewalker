@@ -1,6 +1,8 @@
 // Original temporary modular avatar. All lengths are fractions of standing
 // height until serialization. Part numbers are append-only per category.
 export const parts = {
+  authoredHair:['元のボブ','ロング（CC0）'],
+  authoredOutfit:['元の衣装','別衣装（CC0）'],
   bodyProfile:['従来','自然な人体','一体型','独立素体'],
   faceBasis:['従来の顔','基準メッシュ'],
   assetBase:['独自生成','CC0 実メッシュ','CC0 男性実メッシュ'],
@@ -33,7 +35,7 @@ export const defaults = {
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
   skin:colors.skin[0],hair:colors.hair[0],iris:colors.iris[0],jacketColor:colors.jacketColor[0],trim:colors.trim[0],
-  assetBase:0,bodyProfile:0,faceBasis:0,faceShape:0,fringeLength:100,sideLength:100,backLength:100,backVolume:100,skirtLength:100,fringe:0,sides:1,back:0,jacket:0,bottom:0,shoes:0,ornament:1,makeup:1
+  authoredHair:0,authoredOutfit:0,assetBase:0,bodyProfile:0,faceBasis:0,faceShape:0,fringeLength:100,sideLength:100,backLength:100,backVolume:100,skirtLength:100,fringe:0,sides:1,back:0,jacket:0,bottom:0,shoes:0,ornament:1,makeup:1
 }
 export const presets = [
   ['ミント',defaults],
@@ -70,5 +72,6 @@ export function randomStyle(rng=Math.random){
   for(const [k,list] of Object.entries(parts))result[k]=Math.floor(rng()*list.length)
   // Random procedural presets must not unexpectedly select an authored base.
   result.assetBase=0
+  result.authoredHair=0;result.authoredOutfit=0
   return settings(result)
 }
