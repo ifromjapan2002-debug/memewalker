@@ -339,3 +339,24 @@ test('refined heroine retains live face morphs and bounded skirt geometry',async
     }
   }finally{actor.dispose()}
 })
+
+test('creator-only skirt correction stays bounded and reduces sampled capsule penetration',async()=>{
+  const actor=await loadModel(avatarFile(presets[5][1]))
+  try{
+    const driver=createDriver(actor),skirt=actor.root.getObjectByName('Skort')
+    const base=skirt.geometry.attributes.position.array.slice()
+    let corrections=0,before=0,after=0
+    for(const action of ['sit','dance','walk'])for(let i=0;i<12;i++){
+      driver.pose({action,time:i/20,dt:.05,distance:i/20})
+      actor.update(.05,i/20,false,true,false)
+      const report=actor.clothFitReport
+      assert.ok(report)
+      corrections+=report.corrected;before=Math.max(before,report.before);after=Math.max(after,report.after)
+      assert.ok(skirt.geometry.attributes.position.array.every(Number.isFinite))
+    }
+    assert.ok(corrections>0)
+    assert.ok(after<=before+1e-5)
+    actor.update(.016,1,false,false,false)
+    assert.deepEqual(skirt.geometry.attributes.position.array,base)
+  }finally{actor.dispose()}
+})

@@ -147,7 +147,7 @@ export function faceParts(surface,head,d,radius){
     // A softer tapered jaw and a less spherical muzzle in profile.
     const f=Math.exp(-(((row[0]+.65)/.32)**2))
     row[1]*=1-.13*f
-    row[3]+=.035*Math.exp(-(((row[0]+.92)/.17)**2))
+    row[3]+=.055*Math.exp(-(((row[0]+.89)/.19)**2))
     row[2]*=1-.035*Math.exp(-(((row[0]+.53)/.15)**2))
   }
   // Shape-preserving cubic interpolation avoids visible rings on the cheeks
@@ -177,8 +177,8 @@ export function faceParts(surface,head,d,radius){
     Array.from({length:4},(_,j)=>rowAt(a[0]+(profile[i+1][0]-a[0])*j/4)))
   // Integrate the nose bridge and tip into the face. Only the front
   // hemisphere receives this displacement; the rear skull stays unchanged.
-  const nose=(x,y)=>(refined?.127:.093)*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
-    +(refined?.043:.027)*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
+  const nose=(x,y)=>(refined?.103:.093)*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
+    +(refined?.035:.027)*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
   const front=(x,y)=>{
     const [,w,d,z]=rowAt(y)
     return z+d*Math.sqrt(Math.max(0,1-(x/w)**2))+nose(x,y)
@@ -245,7 +245,7 @@ export function faceParts(surface,head,d,radius){
           const a=i*2*Math.PI/n,t=Math.max(.0001,j/rings),x=cx+dx+rx*t*Math.cos(a)
           const limits=aperture(x),v=cy+dy+ry*t*Math.sin(a)
           const y=Math.max(limits[0]+.0005,Math.min(limits[1]-.0005,v))
-          const p=[x,y,z+.007*(1-t*t)]
+          const p=[x,y,z*.66+.004*(1-t*t)]
           vertices.push({p,bone:head,color:typeof color==='function'?color(p):color})
           if(j<rings){const k=j*n+i,l=j*n+(i+1)%n;triangles.push([k,k+n,l],[l,k+n,l+n])}
         }
@@ -262,7 +262,7 @@ export function faceParts(surface,head,d,radius){
         const [x,,lo,hi]=white[i]
         for(let j=0;j<=m;j++){
           const t=j/m,y=lo+(hi-lo)*t
-          vs.push({p:[x,y,.018+.014*Math.sin(Math.PI*t)*Math.sin(Math.PI*i/36)],bone:head,color:mix('#fff8f0','#aab3c4',.22*t*t)})
+          vs.push({p:[x,y,.012+.009*Math.sin(Math.PI*t)*Math.sin(Math.PI*i/36)],bone:head,color:mix('#fff8f0','#aab3c4',.22*t*t)})
           if(i<white.length-1&&j<m){const k=i*(m+1)+j;fs.push([k,k+m+1,k+1],[k+1,k+m+1,k+m+2])}
         }
       }
@@ -274,10 +274,10 @@ export function faceParts(surface,head,d,radius){
       ellipse('#f4fff1',.013,.014,.073,-.060,.054)
       const lid=Array.from({length:13},(_,i)=>{
         const x=cx-.235+.47*i/12
-        return [x,aperture(x)[1],.045]
+        return [x,aperture(x)[1],.029]
       })
       stroke(head,edge,lid,lid.map((_,i)=>.003+.014*Math.sin(Math.PI*i/12)),8,28)
-      const lower=Array.from({length:10},(_,i)=>{const x=cx-.205+.410*i/9;return [x,aperture(x)[0],.025]})
+      const lower=Array.from({length:10},(_,i)=>{const x=cx-.205+.410*i/9;return [x,aperture(x)[0],.017]})
       stroke(head,mix(skin,edge,.40),lower,.004,7,18)
       stroke(head,edge,[[s*.555,-.085,.045],[s*.608,-.066,.043],[s*.65,-.027,.04]],[.012,.010,.001],8,10)
     }else{

@@ -55,7 +55,7 @@ export function encodeModel({nodes,bones,humanBones,springs,colliders,surfaces,e
       if(!json.extensionsUsed.includes('VRMC_materials_mtoon'))json.extensionsUsed.push('VRMC_materials_mtoon')
       material=json.materials.length
       json.materials.push({name:name+' MToon',pbrMetallicRoughness:{baseColorFactor:[...base,1],metallicFactor:0,roughnessFactor:1},
-        extensions:{VRMC_materials_mtoon:{specVersion:'1.0',shadeColorFactor:base.map(c=>c*shade),shadingShiftFactor:shift,shadingToonyFactor:.52,giEqualizationFactor:.35,parametricRimColorFactor:base.map(c=>c*.12),parametricRimFresnelPowerFactor:3,parametricRimLiftFactor:.08,rimLightingMixFactor:.55,outlineWidthMode:'none'}}})
+        extensions:{VRMC_materials_mtoon:{specVersion:'1.0',shadeColorFactor:base.map(c=>c*shade),shadingShiftFactor:shift,shadingToonyFactor:.52,giEqualizationFactor:.12,parametricRimColorFactor:base.map(c=>c*.20),parametricRimFresnelPowerFactor:3,parametricRimLiftFactor:.08,rimLightingMixFactor:.55,outlineWidthMode:'none'}}})
       // MToon ignores vertex colors by specification; omit the attribute
       // so glTF fallback readers also do not multiply the color twice.
       delete attributes.COLOR_0
@@ -74,7 +74,7 @@ export function encodeModel({nodes,bones,humanBones,springs,colliders,surfaces,e
     }
     // glTF skinned mesh nodes are roots. All skin transforms come from joints.
     json.scenes[0].nodes.push(nodes.length)
-    nodes.push({mesh:json.meshes.length,skin:0,name})
+    nodes.push({mesh:json.meshes.length,skin:0,name,...(surface.clothFit?{extras:{memeWalkerClothFit:surface.clothFit}}:{})})
     json.meshes.push(model)
     g.dispose()
   }

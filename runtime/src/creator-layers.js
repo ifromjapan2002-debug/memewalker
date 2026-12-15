@@ -52,7 +52,7 @@ export function pleatedSkort(rows,h,hip,limbs,style){
       for(let i=0;i<n;i++){
         const a=2*Math.PI*i/n,s=Math.sin(a),c=Math.cos(a)
         // Four samples per pleat: ridge, face, valley, face.
-        const fold=[1,.35,-1,-.35][i%4]*(.0008+.0031*t)
+        const fold=[1,.35,-1,-.35][i%4]*(.001+.005*t)
         const rx=wx+(hemX-wx)*t+fold-(inside?.002:0)
         const rz=wz+(hemZ-wz)*t+fold-(inside?.002:0)
         const p=[s*rx,top+(end-top)*t,c*rz+.008]

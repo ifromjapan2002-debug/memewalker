@@ -5,6 +5,7 @@ import {fittedTorso,adultTorso} from './creator-anatomy.js'
 import {connectedWardrobe} from './creator-connected.js'
 import {bodyLayers,pleatedSkort} from './creator-layers.js'
 import {Color} from 'three'
+import {rearHair} from './creator-hair.js'
 
 export const features=['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']
 export const expressions=['blink','happy','aa','angry','sad','surprised']
@@ -38,7 +39,7 @@ function rig(scale){
   return {nodes,bones,humanBones,colliders,springs,joint,sphere,spring}
 }
 
-function hairstyle(g,head,local,r,s,d){
+function hairstyle(g,head,local,r,s,d,chest){
   g.map(local)
   const {loft,ball,stroke}=g
   const base=d.hair,shadow=shade(base,.65),light=mix(base,'#b5ccf7',.12)
@@ -53,8 +54,11 @@ function hairstyle(g,head,local,r,s,d){
   // Long hair is an append-only option. The layered locks cover the rear
   // of the cap without placing flat sheets over the face. Each lock shares
   // the normal humanoid skin and has its own short spring chain.
-  if(d.back===3){
-    const layered=d.bodyProfile===3, count=layered?4:2
+  if(d.back===3&&d.bodyProfile===3){
+    const hair=rearHair(head,chest,base,shade,mix)
+    g.indexed(hair.vertices,hair.triangles)
+  }else if(d.back===3){
+    const layered=false, count=2
     for(let k=-count;k<=count;k++){
       const t=k/count, a=Math.abs(t), length=(layered?4.25:3.32)-.28*a+(layered?.12*Math.cos(k*2):0)
       const path=[[t*.37,.49,-.63],[t*.67,.05,-.92],
@@ -88,7 +92,7 @@ function hairstyle(g,head,local,r,s,d){
   }
   for(const sign of [-1,1]){
     const a=sign,name=a===1?'L':'R'
-    const length=[.73,1.18,1.49][d.sides],x=.865*a
+    const length=(d.bodyProfile===3&&d.sides===1)?2.10:[.73,1.18,1.49][d.sides],x=.865*a
     const path=[[x*.73,.685,.39],[x,.367,.406],[x*1.01,-.039,.421],
       [x*1.02,-length*.61,.45],[x*.952,-length,.472]]
     let weight=head
@@ -96,8 +100,8 @@ function hairstyle(g,head,local,r,s,d){
       const [start,mid]=r.spring('lock'+name,head,[path[2],path[3],path[4]].map(local),s*.08,1.32)
       weight=([,y])=>y>0?[head,start,clamp(1-y/.29)]:[start,mid,clamp((-y/length-.36)*3)]
     }
-    stroke(weight,base,path,[.204,.22,.17,.124,.005],14,19,.71)
-    stroke(weight,light,path.map(([u,v,w],i)=>[u+.066*a,v,w+[.096,.142,.122,.076,0][i]]),
+    stroke(weight,d.bodyProfile===3?([x,y])=>mix(shade(base,.86),light,.32*Math.exp(-(((y+.13)/.26)**2))):base,path,d.bodyProfile===3?[.18,.19,.14,.10,.003]:[.204,.22,.17,.124,.005],16,24,.64)
+    if(d.bodyProfile!==3)stroke(weight,light,path.map(([u,v,w],i)=>[u+.066*a,v,w+[.096,.142,.122,.076,0][i]]),
       [.003,.023,.014,.005,.001],6,16)
     if(d.sides===2){
       for(let j=0;j<8;j++){
@@ -386,7 +390,7 @@ export function avatarBytes(input){
   const separate=d.bodyProfile===3
   const layer=separate?Object.fromEntries(Object.entries({body:'Body',jacket:'Jacket',shorts:'Bottom',socks:'Socks',skirt:'Skort',hair:'Hair'}).map(([k,v])=>[k,meshBuilder(v,scale)])):null
   outfit(body,r,d,neck,hip,spine,chest,h,shoulder,center-.62*size,layer)
-  hairstyle(separate?layer.hair:body,head,local,r,size,d)
+  hairstyle(separate?layer.hair:body,head,local,r,size,d,chest)
   const face=meshBuilder('Face',scale,[...features,...expressions],
     [...features.map(k=>d[k]/100),...expressions.map(()=>0)])
   face.faceMap=local
@@ -398,7 +402,7 @@ export function avatarBytes(input){
     // Match the existing vertex-colored face under both AR and studio lighting.
     surfaces.push(layer.body.finish(),tone(layer.jacket.finish(),d.jacketColor,.62,-.08),
       tone(layer.shorts.finish(),navy,.60,-.08),layer.hair.finish())
-    if(d.bottom===1)surfaces.push(tone(layer.socks.finish(),navy,.61,-.08),tone(layer.skirt.finish(),d.jacketColor,.62,-.08))
+    if(d.bottom===1)surfaces.push(tone(layer.socks.finish(),navy,.61,-.08),{...tone(layer.skirt.finish(),d.jacketColor,.52,-.10),clothFit:{version:1,scale,build:d.build/100}})
   }
   return encodeModel({...r,scale,surfaces,expressions})
 }

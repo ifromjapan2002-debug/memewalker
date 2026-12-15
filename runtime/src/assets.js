@@ -4,6 +4,7 @@ import { createVRMAnimationClip } from '@pixiv/three-vrm-animation'
 import { members, extension } from './archive.js'
 import { glb, mmd, release } from './model.js'
 import { mmdDynamics, vrmSprings } from './dynamics.js'
+import {creatorClothFit} from './creator-cloth.js'
 import { vmdToVRM, vrmaToMMD } from './retarget.js'
 
 const parentNames = ['全ての親','すべての親','全親','master','root','全身親','全身','センター','center','hips','pelvis']
@@ -130,6 +131,8 @@ function actorFor(model) {
   const dynamics = mesh && mmdDynamics(mesh, rest)
   const hips = vrm?.humanoid.getNormalizedBoneNode('hips')
   const hipRest = hips?.position.clone()
+  const fitCloth=creatorClothFit(scene,vrm)
+  let clothReport=null
   const springs = vrm?.springBoneManager
   const updateSprings = springs?.joints.size ? vrmSprings(body, springs) : null
   let action, lastTime = 0, lastMode, lastCenter, springOn = false, detached = false
@@ -155,6 +158,7 @@ function actorFor(model) {
     root, body, mesh, vrm, resetPose, clearMotion,
     kind: mesh ? 'mmd' : vrm ? 'vrm' : 'glb',
     get duration() { return action?.clip.duration || 0 },
+    get clothFitReport(){return clothReport},
     get report() {
       return [info, action?.label, dynamics?.report, vrm && ('Spring Bone ' + (springs?.joints.size || 0) + ' ' + (springOn ? 'ON' : 'OFF'))]
         .filter(Boolean).join(' / ')
@@ -205,6 +209,7 @@ function actorFor(model) {
         try { vrm.update(dt) } finally { vrm.springBoneManager = springs }
         updateSprings?.(dt,physics,reset)
         springOn = !!(updateSprings && physics)
+        clothReport=fitCloth?.(physics)??null
       }
     },
     dispose() {
