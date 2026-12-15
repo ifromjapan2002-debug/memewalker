@@ -45,6 +45,15 @@ jobs:
             await p.addScriptTag({content:code})
             const field=id=>p.locator('#avatar-creator #'+id)
             const ready=async()=>{await p.waitForFunction(()=>document.querySelector('#avatar-creator div')?.shadowRoot?.querySelector('#apply')?.disabled===false);await p.waitForTimeout(300)}
+            async function swap(id){
+              const state=await field(id).evaluate(e=>{
+                e.click()
+                const root=e.getRootNode()
+                return {selected:e.getAttribute('aria-pressed'),loading:root.querySelector('#apply').disabled}
+              })
+              assert.deepEqual(state,{selected:'true',loading:true},id+' must rebuild the preview')
+              await ready()
+            }
             await ready()
             await field('preset-4').evaluate(e=>e.click())
             await ready()
@@ -93,14 +102,14 @@ jobs:
             await field('tab-base').evaluate(e=>e.click())
             await field('preset-7').evaluate(e=>e.click());await ready()
             await field('tab-hair').evaluate(e=>e.click())
-            await field('authoredHair-1').evaluate(e=>e.click());await ready()
+            await swap('authoredHair-1')
             await field('full').evaluate(e=>e.click());await shot('swap-hair-front');await turn();await shot('swap-hair-side');await turn();await shot('swap-hair-back')
-            await field('authoredHair-0').evaluate(e=>e.click());await ready()
+            await swap('authoredHair-0')
             await field('tab-outfit').evaluate(e=>e.click())
-            await field('authoredOutfit-1').evaluate(e=>e.click());await ready()
+            await swap('authoredOutfit-1')
             await field('full').evaluate(e=>e.click());await shot('swap-outfit-front');await turn();await shot('swap-outfit-side')
             await field('tab-hair').evaluate(e=>e.click())
-            await field('authoredHair-1').evaluate(e=>e.click());await ready()
+            await swap('authoredHair-1')
             await field('full').evaluate(e=>e.click());await shot('swap-both-front')
             await field('pose').selectOption('sit');await p.waitForTimeout(600);await shot('swap-both-seated')
             await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('swap-both-dance')

@@ -2,6 +2,7 @@ import * as T from 'three'
 import {avatarFile,features,expressions} from './creator-model.js'
 import {loadModel} from './assets.js'
 import {createDriver} from './motion.js'
+import {previewGeometryKey} from './creator-state.js'
 
 // Use the same loader, normalised humanoid, procedural driver and VRM spring
 // simulation as the AR cast. Only the camera, lights and playback are local.
@@ -68,9 +69,8 @@ export function preview(root,report){
 
   let frame=0,last=0,elapsed=0,actor,driver,face,current,mountedKey,distance=0
   let pending,timer=0,loading=false,closed=false,layout
-  const geometryKey=d=>JSON.stringify(Object.entries(d).filter(([k])=>d.assetBase===1?['assetBase','height','width','hair','iris','jacketColor','trim'].includes(k):!features.includes(k)&&k!=='height'))
   function shape(){
-    if(current.assetBase===1||!face?.morphTargetDictionary)return
+    if(current.assetBase!==0||!face?.morphTargetDictionary)return
     for(const key of features){const i=face.morphTargetDictionary[key];if(i!==undefined)face.morphTargetInfluences[i]=current[key]/100}
   }
   async function rebuild(){
@@ -102,7 +102,7 @@ export function preview(root,report){
   }
   function update(style){
     current=style
-    const key=geometryKey(style)
+    const key=previewGeometryKey(style,features)
     clearTimeout(timer)
     if(mountedKey===key){
       pending=null

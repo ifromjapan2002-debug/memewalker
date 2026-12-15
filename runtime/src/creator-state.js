@@ -46,3 +46,10 @@ export function editSession(initial){
     load(record){active=null;history.length=0;style=settings(record.style)}
   }
 }
+
+// Authored CC0 settings are baked into GLB geometry, not live face morphs.
+export function previewGeometryKey(d,features){
+  const common=['assetBase','height','width','hair','iris','jacketColor','trim']
+  const keys=d.assetBase===1?[...common,'authoredHair','authoredOutfit',...(!d.authoredHair?['fringeLength','sideLength','backLength']:[])]:d.assetBase===2?common:null
+  return JSON.stringify(Object.entries(d).filter(([k])=>keys?keys.includes(k):!features.includes(k)&&k!=='height'))
+}

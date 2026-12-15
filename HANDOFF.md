@@ -19,6 +19,13 @@
 - `.github/workflows/creator-preview.yml`: creator関連テスト・素材・CSS・依存関係の変更でも描画検証が起動するよう修正。
 - この変更のCI結果はコミット直後には未確定。最新HEADのpush runsを次の作業開始時に確認すること。
 
+## 2026-12-16 続きの作業
+- 4bace68 の runtime npm test/build は成功。Native [49596163692](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49596163692) の残りと [描画49596163597](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49596163597) は確認時に実行中。
+- 87c3cc8の描画ログに埋め込まれた画像を目視: authored-front、swap-hair-front、swap-outfit-front は実質同じ髪・衣装。swap-both-seated も元の制服でスカートが大きく開く。male-front は男性モデルを表示。交換後の衣装フィットの評価は旧プレビューでは無効。
+- 原因: creator-preview.js の geometryKey が女性の authoredHair/authoredOutfit と髪長を除外し、男性の width/height を除外していた。creator-state.js に判定を分離し、実メッシュの焼き込み設定を含める。男性の顔にも生成モデル専用のlive morph処理を適用しない。従来モデルのlive morph挙動は維持。
+- 新規 creator-preview-key.test.js で再ロード判定を回帰テスト、描画CIで交換操作が同期的に再ロードを要求し、完了まで待つことを検証。新しいCIはコミット後に確認する。
+- 次回は修正済みの描画結果で初めて独立交換の見た目を評価し、衣装の肌欠け・貫通と髪の境界を修正する。旧画像だけでフィットの良否を断定しない。
+
 ## 未解決と次回の作業（順序）
 1. 最新HEADのNative CI・Creator visual checksを確認。失敗時は該当ジョブのログのエラー部分だけ取得し、最優先で修正する。
 2. Creator visual checksのartifactから swap-hair-front/side/back, swap-outfit-front/side, swap-both-front/seated/dance, male-front/side/back/face/dance を目視比較。衣装の肌欠け・貫通、髪と頭部の境界、座位・動作時の破綻を記録する。CI成功だけでは視覚的品質を保証しない。
