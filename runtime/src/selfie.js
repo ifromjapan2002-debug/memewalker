@@ -16,6 +16,7 @@ export function gestureOf(points){
 // Native provides small JPEG samples of the mirrored preview only on opt-in.
 // Keep one image in flight and never feed a late result to a new session.
 export function livePose(failure){
+  const lifetime=650
   let session,latest,react,lastGesture=0,lastSeen=0,pending,count
   function stop(){
     if(session){
@@ -33,6 +34,9 @@ export function livePose(failure){
   async function push(jpeg){
     const s=session
     if(!s||s.working||typeof jpeg!=='string'||jpeg.length>800000||document.hidden)return
+    // Count loading and JPEG decode time against the same freshness budget
+    // as inference. Avoid replaying a pre-startup gesture seconds later.
+    const now=performance.now()
     s.working=true
     try{
       if(!s.model){
@@ -40,14 +44,15 @@ export function livePose(failure){
         if(s!==session){model.close();return}
         s.model=model
       }
+      if(performance.now()-now>lifetime)return
       const input=new Image()
       input.src='data:image/jpeg;base64,'+jpeg
       await input.decode()
-      if(s!==session||document.hidden)return
-      const now=performance.now()
+      if(s!==session||document.hidden||performance.now()-now>lifetime)return
       const result=s.model.detectForVideo(input,now)
       const pose=measurePose(result,input.width/input.height)
       if(!pose){count=0;return}
+      if(now-lastSeen>lifetime){count=0;react=null}
       if(latest&&now-lastSeen<500)for(const [i,p] of pose.landmarks.entries()){
         const old=latest.landmarks[i]
         if(p.visibility>.55&&old.visibility>.55)for(const k of ['x','y','z'])p[k]=p[k]*.6+old[k]*.4
@@ -66,7 +71,7 @@ export function livePose(failure){
     }finally{s.working=false}
   }
   function sample(mode,now=performance.now()){
-    if(mode==='off'||!session||!latest||now-lastSeen>650)return null
+    if(mode==='off'||!session||!latest||now-lastSeen>lifetime)return null
     if(mode==='mirror')return {action:'ai',ai:latest}
     if(react&&now-lastGesture<1900)return {action:react,time:(now-lastGesture)/1000,expression:'happy'}
     return {action:'idle'}
