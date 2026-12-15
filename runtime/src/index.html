@@ -14,6 +14,7 @@
 <header>
 <div class="badge"><b>MEME <em>WALKER</em></b><div id="tracking">起動中…</div></div>
 <button id="preview">試写</button>
+<button id="interrupt" hidden>停止</button>
 <button id="clean">UIオフ</button>
 </header>
 <div id="reticle">＋</div>
@@ -24,7 +25,7 @@
 <div class="col"><button id="photo">写真</button><button id="video">録画</button></div>
 </div>
 <div class="bar">
-<button data-panel="cast">素材</button><button data-panel="moves">動作</button><button id="place" class="primary">配置</button><button data-panel="layout">調整</button><button data-panel="more">設定</button>
+<button data-panel="cast">素材</button><button data-panel="moves">動作</button><button id="place" class="primary">配置</button><button data-panel="social">交流</button><button data-panel="layout">調整</button><button data-panel="more">設定</button>
 </div>
 </footer>
 </div>
@@ -36,6 +37,7 @@
 <label>人数 <select id="count"></select></label>
 <small>各キャラクターに別々のモデルと振付を設定できます。追加した人の振付は未設定です。</small>
 <p id="roster" hidden></p>
+<button id="creator" class="primary">キャラクターを作る・編集</button>
 <div id="roleList"></div>
 <input type="file" hidden id="modelFile" multiple><input type="file" hidden id="motionFile" multiple>
 <small>PMX・PMD はテクスチャごと ZIP 推奨。VRM・GLB は単体。利用権のある素材を選んでください。</small>
@@ -59,7 +61,7 @@
 <section id="moves">
 <div id="actions"></div>
 <label>待機スタイル <select id="idleStyle"><option value="auto">自動（各キャラ別）</option><option value="0">リラックス</option><option value="1">上品</option><option value="2">軽やか</option><option value="3">落ち着き</option><option value="4">カジュアル</option><option value="5">凛とした</option></select></label>
-<h3>交流</h3><label><input id="gaze" type="checkbox"> こちらを見つめる</label><small>ARで1人を床に配置して使用。障害物回避は未対応です。ゴーグルは座ったまま使用してください。</small>
+<h3>交流</h3><label><input id="gaze" type="checkbox"> こちらを見つめる</label><small>ARで1人を床に配置して使用。近づく・追従には検出した床または「交流」で指定した床が必要です。ゴーグルは座ったまま使用してください。</small>
 <div class="row"><button id="approach">近づく</button><button id="follow">一緒に歩く</button></div>
 <label>仕草 <select id="gesture"><option value="kiss">キス</option><option value="pat">頭をなでる</option></select></label><button id="nearGesture">近づいて仕草をする</button><button id="companionStop">交流を停止</button><small id="companionStatus">停止</small>
 <button id="studio" class="primary">動画から動作を生成・管理</button>
@@ -80,9 +82,52 @@
 <div class="row"><button id="seat">座面を指定</button><button id="sitHere">座る</button><button id="stand">立つ</button></div>
 <label>床から座面まで <output id="seatLabel"></output><input type="range" id="seatCm" min="0" max="120" value="0"></label>
 <label>上下調整 <output id="liftLabel"></output><input type="range" id="lift" min="-100" max="150" value="0"></label>
+<button data-panel="space">床・家具を指定</button>
 <button id="home">移動・向き・上下を戻す</button>
 </section>
+<section id="social">
+<div class="row"><label>相手 <select id="partner"></select></label><button id="halt">すべて停止</button></div>
+<div class="row"><button data-panel="space">床・家具を指定</button><button id="sitTogether">一緒に座る</button></div>
+<small id="socialStatus"></small>
+<h3>手に取る</h3>
+<div class="choices"><button data-item="food">おやつ</button><button data-item="drink">飲み物</button><button data-item="feed">えさ</button><button data-item="ball">ボール</button></div>
+<small id="itemInfo"></small>
+<div class="choices"><button data-use="offer">差し出す</button><button data-use="give">渡す</button><button data-use="use">食べる・飲む</button><button data-use="cheers">乾杯</button><button data-use="pass">次の人へ</button><button data-use="throw">投げる</button><button data-use="clear">片付ける</button></div>
+<small>アイテムをタップして使うか、相手の手元や口へドラッグできます。ゴーグルでは下ボタンで使い、左で渡し、上で乾杯または投球、右で停止します。</small>
+<h3>自発的な行動</h3>
+<label>全員の動作 <select id="mode"><option value="manual">手動</option><option value="semi">半自律・その場</option><option value="full">完全自律</option></select></label>
+<div class="row"><label>相手の性格 <select id="personality"><option value="calm">穏やか</option><option value="curious">好奇心旺盛</option><option value="social">社交的</option></select></label>
+<label>行動の種類 <select id="species"><option value="human">人型</option><option value="mascot">マスコット・動物</option><option value="dragon">ドラゴン</option></select></label></div>
+<small>完全自律でも安全な床がない時やゴーグル中は移動しません。行動の種類は振る舞いの設定です。モデルの形は変わりません。移動操作や動作の選択で中断できます。</small>
+</section>
+<section id="space">
+<small>最初に床に配置します。確かめた範囲だけを登録してください。置き直しやカメラ切替で消去されます。</small>
+<label>種類 <select id="shape"><option value="floor">移動できる床</option><option value="seat">椅子・ソファ</option><option value="table">机</option><option value="wall">壁・背もたれ</option><option value="obstacle">その他の家具</option></select></label>
+<div class="choices" id="measurements"></div>
+<small>向きはカメラに向かう方向を0°とします。座面の緑の線が正面です。立体は上面、床は範囲の中央をタップします。</small>
+<div class="row"><button id="mark" class="primary">画面で指定</button><button id="atFeet">足元に追加</button></div>
+<label><input type="checkbox" id="guides" checked> 登録した範囲を表示</label>
+<small id="roomInfo"></small>
+<div class="row"><button id="undoMark">最後の登録を戻す</button><button id="eraseMarks">全消去</button></div>
+<h3>着席先</h3>
+<label>座面 <select id="cushion"></select></label>
+<label>位置 <select id="side"><option value="center">中央</option><option value="left">座って左</option><option value="right">座って右</option><option value="beside">自分の隣</option><option value="across">向かい側</option></select></label>
+<small>隣・向かい側では、登録した座面から位置と向きが合う候補を探します。相手と椅子の大きさを合わせてください。</small>
+<div class="row"><button id="sitPartner" class="primary">選んだ相手を座らせる</button><button id="unseat">立って戻る</button></div>
+<button data-panel="social">交流へ</button>
+</section>
 <section id="more">
+<button id="selfie">内カメラに切り替え</button>
+<div id="frontTools" hidden class="batchRoles">
+<small>左右反転の映像に合成します。床の追跡・家具・遮蔽・ゴーグルは使えません。姿勢推定は端末内で1人を対象に行い、解析画像は保存しません。</small>
+<label>姿勢推定 <select id="live"><option value="off">オフ</option><option value="react">手を上げる・拍手に反応</option><option value="mirror">動きをまねる</option></select></label>
+<label>左右の位置<input id="frontX" type="range" min="-40" max="40" value="22"></label>
+<label>上下の位置<input id="frontY" type="range" min="-40" max="40" value="0"></label>
+<label>大きさ<input id="frontSize" type="range" min="25" max="160" value="90"></label>
+</div>
+<label><input type="checkbox" id="depth"> 深度による遮蔽・家具検出を試す</label>
+<small>対応端末でのみ利用できます。ガラス、細い脚、動く物体などを見落とすことがあります。現実の安全はご自身で確認してください。</small>
+<button data-panel="space" id="spaceMenu">床・家具を指定</button>
 <label><input id="estimated" type="checkbox"> 推定平面も許可（誤差あり）</label>
 <label><input id="physics" type="checkbox" checked> 髪・衣服の物理</label>
 <label><input id="lite" type="checkbox"> 低負荷描画</label>

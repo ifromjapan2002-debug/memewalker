@@ -4,8 +4,16 @@ import {loadModel} from './assets.js'
 import {createDemo,createDriver} from './motion.js'
 import {openStudio,sampleStudio} from './studio.js'
 import {saveSet,loadSet,forgetSet} from './library.js'
-import {advance,lane,prepare,stride,validFrame} from './stage.js'
+import {advance,prepare,stride,validFrame} from './stage.js'
 import {members,extension} from './archive.js'
+
+import {createRoom,makeOccluder,makeGuides,inside} from './spatial.js'
+import {createAutonomy} from './autonomy.js'
+import {createItems} from './items.js'
+import {actorAt,relativeSlot,formationStep} from './social.js'
+import {furniture} from './furniture.js'
+import {openCreator} from './creator.js'
+import {livePose} from './selfie.js'
 
 const $=id=>document.getElementById(id)
 const on=(id,fn)=>$(id).onclick=fn
@@ -23,8 +31,11 @@ function notify(message,ms=3400){
   $('toast').hidden=false
   timeout=setTimeout(()=>$('toast').hidden=true,ms)
 }
-const titles={consent:'画面を録画',cast:'キャストと素材',layout:'配置とサイズ',moves:'動作とダンス',more:'設定・診断',help:'Meme Walker',article:'アプリ情報',safety:'ゴーグル表示',motionRoles:'振付の割り当て'}
+const titles={social:'一緒に過ごす',space:'床・家具と着席',consent:'画面を録画',cast:'キャストと素材',layout:'配置とサイズ',moves:'動作とダンス',more:'設定・診断',help:'Meme Walker',article:'アプリ情報',safety:'ゴーグル表示',motionRoles:'振付の割り当て'}
 function show(panel){
+  if(panel==='social')syncPartner()
+  if(panel==='space')furnitureUI.sync()
+  if(panel==='more')syncCamera()
   document.querySelectorAll('#sheet section').forEach(el=>el.hidden=el.id!==panel)
   $('title').textContent=titles[panel]
   if(!sheet.open)sheet.showModal()
@@ -69,6 +80,213 @@ let previous=0,perfStart=0,frames=0,fps=0,elapsed=0,lastFrameAt=0
 const stick={x:0,y:0}
 const specs=()=>cast.map(a=>a.spec)
 const duration=()=>action==='external'?Math.max(0,...cast.map(a=>a.duration||0)):action==='ai'?clip?.duration:0
+const room=createRoom(),occlusion=makeOccluder(),guides=makeGuides(world)
+const autonomy=createAutonomy(),items=createItems(world,notify)
+let selfie=false,switching=false,switchTimer,latestPoses=[],renderedActions=[]
+const role=()=>+$('partner').value||0
+function tracking(){
+  return preview||!!(lastFrameAt&&performance.now()-lastFrameAt<900&&
+    (selfie?frame?.selfie:frame?.anchor&&!!frame.goggles===split&&frame.tracking==='normal'))
+}
+function placement(){
+  return {origin:group.position,yaw:group.rotation.y,height,count:cast.length,formation:$('formation').value,gap:+$('gap').value}
+}
+function context(){
+  const p=placement()
+  const origin=world.position.clone()
+  origin.y+=p.origin.y
+  const user=new T.Vector3().setFromMatrixPosition(camera.matrixWorld).sub(origin)
+  const direction=camera.getWorldDirection(new T.Vector3())
+  direction.y=0
+  return {height,preview,selfie,seatAnchor,split,recording,valid:tracking(),role:role(),
+    actors:cast.map((a,i)=>actorAt(a,i,p)),origin,user,forward:direction.normalize(),
+    boxes:room.local(origin,performance.now())}
+}
+function manual(){
+  $('mode').value='manual'
+  autonomy.reset()
+  latestPoses=[]
+}
+function regroup(){
+  manual()
+  for(const a of cast){a.slot=null;a.chair=null}
+}
+function clearRoom(){
+  room.clear()
+  occlusion.clear()
+  items.clear()
+  regroup()
+  furnitureUI.cancel()
+}
+function stopAll(){
+  clearInput()
+  stopCompanion()
+  manual()
+  setLive('off')
+  items.clear()
+  furnitureUI.cancel()
+  change(action==='sit'?'sit':'idle')
+}
+function interrupt(){
+  sheet.close()
+  stopAll()
+  notify('停止しました')
+}
+on('interrupt',interrupt)
+on('halt',interrupt)
+const furnitureUI=furniture({room,camera,context,notify,reset:regroup,seat(i,point){
+  manual()
+  stopCompanion()
+  change('idle')
+  const a=cast[i]
+  a.slot=point?relativeSlot(point,placement()):null
+  a.chair=point
+  lookAtUser=true
+  syncCompanion()
+  notify((i+1)+'人目'+(point?'が座ります':'を元の位置に戻しました'))
+}})
+on('sitTogether',()=>{$('shape').value='seat';furnitureUI.sizes();show('space')})
+function syncPartner(){
+  const a=cast[role()]
+  if(!a)return
+  $('personality').value=a.personality||['calm','curious','social'][role()%3]
+  $('species').value=a.species||'human'
+  syncItems()
+}
+$('partner').onchange=syncPartner
+for(const k of ['personality','species'])$(k).onchange=()=>{
+  cast[role()][k]=$(k).value
+  autonomy.reset(role())
+}
+$('mode').onchange=()=>{
+  stopCompanion()
+  autonomy.reset()
+  if($('mode').value!=='manual'){
+    change('idle')
+    setLive('off')
+  }
+  sheet.close()
+}
+function syncItems(){
+  const k=items.kind
+  const state=items.owner<0?'自分の手元':(items.owner+1)+'人目の手元'
+  $('itemInfo').dataset.phase=items.phase
+  $('itemInfo').textContent=k?state+'　'+items.hint(cast[role()]):'アイテムを選んでください'
+  for(const b of document.querySelectorAll('[data-item]'))b.classList.toggle('active',b.dataset.item===k)
+  for(const b of document.querySelectorAll('[data-use]')){
+    const op=b.dataset.use
+    b.disabled=!k||op==='cheers'&&k!=='drink'||op==='throw'&&k!=='ball'||op==='pass'&&cast.length<2
+  }
+}
+function itemAction(op){
+  const target=role()
+  if(op!=='clear'&&!tracking())return notify('床に配置し、追跡が戻るのを待ってください')
+  if(op!=='clear'){
+    stopCompanion()
+    if(!['idle','sit'].includes(action))change('idle')
+    setPlay(true)
+  }
+  const next=((items.owner<0?target:items.owner)+1)%cast.length
+  items.do(op,target,next)
+  syncItems()
+}
+for(const b of document.querySelectorAll('[data-item]'))b.onclick=()=>{
+  sheet.close()
+  if(!tracking())return notify('先に床に配置してください')
+  stopCompanion()
+  if(!['idle','sit'].includes(action))change('idle')
+  setPlay(true)
+  items.spawn(b.dataset.item,role())
+  syncItems()
+  notify('タップで使う・相手にドラッグして渡す')
+}
+for(const b of document.querySelectorAll('[data-use]'))b.onclick=()=>{sheet.close();itemAction(b.dataset.use)}
+let grabbed=null,consumed=false
+canvas.onpointerdown=e=>{
+  consumed=false
+  if(!e.isPrimary||hud.hidden||recording||split||selfie||furnitureUI.marking||!tracking())return
+  if(items.pointer('down',e.clientX/innerWidth,e.clientY/innerHeight)){
+    grabbed=e.pointerId
+    canvas.setPointerCapture(grabbed)
+    consumed=true
+  }
+}
+for(const type of ['move','up','cancel','lostpointercapture']){
+  canvas.addEventListener(type==='lostpointercapture'?type:'pointer'+type,e=>{
+    if(e.pointerId!==grabbed)return
+    items.pointer(type==='lostpointercapture'?'cancel':type,e.clientX/innerWidth,e.clientY/innerHeight)
+    if(type!=='move')grabbed=null
+  })
+}
+const live=livePose(error=>{
+  console.warn(error)
+  setLive('off')
+  notify('姿勢推定を停止しました。明るい場所で再試行してください。')
+})
+function setLive(mode){
+  if(!selfie||switching||busy)mode='off'
+  if(mode==='off'&&$('live').value==='off'&&!liveActive)return
+  $('live').value=mode
+  liveActive=mode!=='off'
+  if(liveActive){
+    manual()
+    change('idle')
+    live.start()
+  }else live.stop()
+  send({type:'pose',enabled:liveActive})
+}
+let liveActive=false
+$('live').onchange=()=>setLive($('live').value)
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){setLive('off');occlusion.clear();room.ingest(null)}
+})
+function syncCamera(){
+  $('selfie').disabled=!native||switching||preview||recording||split
+  $('selfie').textContent=selfie?'外カメラに戻る':'内カメラに切り替え'
+  $('frontTools').hidden=!selfie
+  $('preview').disabled=selfie||switching
+  $('depth').disabled=!native||preview||selfie||switching
+  $('reticle').hidden=preview||selfie
+  $('stick').hidden=selfie
+  for(const id of ['place','seat','reset','goggles','approach','follow','nearGesture','estimated','mode','sitTogether','creator','studio','count','load','save','forget','model','motion','demo','detach']){
+    $(id).disabled=selfie||switching
+  }
+  for(const b of document.querySelectorAll('[data-panel=space],[data-item],#roleList button'))b.disabled=selfie||switching
+  if(!selfie&&!switching)cast.forEach((a,i)=>$('role-clear-'+i).disabled=!a.spec.motion)
+  for(const id of ['photo','video'])$(id).disabled=switching
+}
+on('selfie',()=>{
+  if(!native||recording||split||preview||switching||busy)return
+  sheet.close()
+  setLive('off')
+  switching=true
+  clearInput()
+  syncCamera()
+  switchTimer=setTimeout(()=>{switching=false;syncCamera();notify('カメラの応答がありません')},12000)
+  send({type:'selfie',enabled:!selfie})
+})
+function confirmCamera(front){
+  clearTimeout(switchTimer)
+  switching=false
+  if(front!==selfie){
+    setLive('off')
+    selfie=front
+    pending=frame=null
+    lastFrameAt=baseYaw=0
+    seatAnchor=requestSeat=false
+    clearRoom()
+    home()
+    $('depth').checked=false
+    send({type:'depth',enabled:false})
+  }
+  syncCamera()
+}
+$('depth').onchange=()=>{
+  occlusion.clear()
+  room.ingest(null)
+  if(!selfie&&!preview)send({type:'depth',enabled:$('depth').checked})
+}
+
 function setPlay(state){
   playing=state
   $('play').textContent=playing?'一時停止':'再生'
@@ -76,6 +294,11 @@ function setPlay(state){
 function change(name){
   if(name==='external'&&!cast.some(a=>a.spec.motion))return notify('「素材」でモーションを選んでください')
   if(name==='ai'&&!clip)return notify('先に動画から生成・選択してください')
+  if(name!=='idle'){
+    manual()
+    setLive('off')
+    if(['external','ai','dance'].includes(name)){regroup();items.clear()}
+  }
   if(!['idle','walk','run'].includes(name)){companion='off';approachFor=null;syncCompanion()}
   if(name==='external'||action==='external')for(const a of cast)a.driver.reset()
   time=0
@@ -90,7 +313,7 @@ for(const [id,title] of Object.entries(actions)){
   const b=document.createElement('button')
   b.dataset.action=id
   b.textContent=title
-  b.onclick=()=>{sheet.close();if(id==='idle')stopCompanion();change(id)}
+  b.onclick=()=>{sheet.close();if(id==='idle'){stopCompanion();manual();setLive('off')}change(id)}
   $('actions').append(b)
 }
 $('seek').oninput=()=>{time=+$('seek').value;setPlay(false);showTime()}
@@ -127,6 +350,7 @@ function pauseAR(value){
 async function task(fn,studio=false){
   if(busy)return
   sheet.close()
+  if(selfie||switching){$('count').value=cast.length;return notify('先に外カメラに戻ってください')}
   if(recording){$('count').value=cast.length;return notify('録画を先に停止してください')}
   busy=true
   releaseStick()
@@ -146,6 +370,17 @@ async function task(fn,studio=false){
     pauseAR(false)
   }
 }
+on('creator',()=>task(async()=>{
+  const result=await openCreator({count:cast.length,target:role()})
+  if(!result)return
+  const next=specs()
+  next[result.target]={...next[result.target],model:result.file}
+  await replace(next)
+  $('height').value=result.height
+  labels()
+  setPreview(true)
+  notify('作成したキャラクターを試写中です')
+},true))
 on('studio',()=>task(async()=>{
   const result=await openStudio()
   if(result){clip=result;change('ai');setPreview(true);notify('生成結果を試写中です')}
@@ -178,12 +413,18 @@ async function replace(next){
     return a
   }):[]
   const updated=next.map((s,i)=>s===cast[i]?.spec?cast[i]:staged.shift())
+  items.clear()
   for(const a of cast)if(!updated.includes(a)){group.remove(a.root);a.dispose()}
   cast=updated
   for(const a of cast)if(!a.root.parent)group.add(a.root)
   refreshCast()
 }
 function refreshCast(){
+  regroup()
+  const index=role()
+  $('partner').replaceChildren(...cast.map((a,i)=>new Option((i+1)+'人目',i)))
+  $('partner').value=String(Math.min(index,cast.length-1))
+  syncPartner()
   companion='off';approachFor=null;syncCompanion()
   $('count').value=cast.length
   const target=$('target').value
@@ -335,7 +576,9 @@ on('load',()=>task(async()=>replace(await loadSet())))
 on('forget',()=>task(async()=>{await forgetSet();notify('保存セットを削除しました')}))
 
 function labels(){
+  const changed=height!==+$('height').value/100
   height=+$('height').value/100
+  if(changed){regroup();furnitureUI.sizes()}
   $('seatLabel').value=+$('seatCm').value?$('seatCm').value+' cm':'体格に合わせる'
   for(const [key,unit] of Object.entries({height:' cm',yaw:'°',lift:' cm',speed:' 倍',gap:' 身長分'}))
     $(key+'Label').value=$(key).value+unit
@@ -343,7 +586,11 @@ function labels(){
 for(const id of ['height','yaw','speed','lift','gap','seatCm']) $(id).oninput=labels
 document.querySelectorAll('[data-size]').forEach(b=>b.onclick=()=>{$('height').value=b.dataset.size;labels()})
 labels()
+furnitureUI.sizes()
+$('formation').onchange=regroup
+for(const id of ['gap','yaw','lift'])$(id).addEventListener('input',regroup)
 function home(){
+  regroup()
   companion='off';approachFor=null;syncCompanion()
   heading=baseYaw
   group.position.set(0,0,0)
@@ -354,7 +601,7 @@ function home(){
 }
 on('home',home)
 on('sitHere',()=>{sheet.close();requestSeat=false;change('sit')})
-on('stand',()=>{sheet.close();stopCompanion();change('idle')})
+on('stand',()=>{sheet.close();stopCompanion();regroup();change('idle')})
 on('seat',()=>{
   sheet.close()
   setPreview(false)
@@ -362,6 +609,8 @@ on('seat',()=>{
   notify('座面の中央をタップしてください')
 })
 function setPreview(value){
+  if(value&&selfie)confirmCamera(false)
+  if(preview!==(value||!native)){clearRoom();pending=null}
   companion='off';approachFor=null;syncCompanion()
   if(preview&&!value){lastFrameAt=0;frame=null}
   preview=value||!native
@@ -369,9 +618,12 @@ function setPreview(value){
   $('preview').textContent=preview?'ARに戻る':'試写'
   $('reticle').hidden=preview
   $('place').textContent=preview?'原点':'配置'
+  syncCamera()
   pauseAR(false)
 }
 function place(x,y){
+  if(selfie||switching||split||recording)return
+  if(furnitureUI.marking){furnitureUI.cancel();return}
   if(preview){home();return}
   if(frame?.tracking!=='normal'||!lastFrameAt||performance.now()-lastFrameAt>1800)return notify('床や机を映し、追跡が正常になるまでお待ちください')
   pending={seat:requestSeat,started:performance.now(),prior:frame.placement,floor:!seatAnchor?frame.anchor?.[13]:undefined}
@@ -381,6 +633,7 @@ on('place',()=>place(.5,.5))
 on('preview',()=>{if(!recording)setPreview(!preview)})
 on('reset',()=>{
   sheet.close()
+  clearRoom()
   frame=pending=null
   baseYaw=0
   seatAnchor=false
@@ -391,10 +644,21 @@ on('reset',()=>{
   send({type:'reset'})
 })
 function onFrame(data){
-  if(preview||busy)return
-  if(!validFrame(data)){lastFrameAt=0;clearInput();return}
+  if(preview||busy||document.hidden)return
+  if(selfie||data?.selfie){
+    if(selfie&&data?.selfie){frame=data;lastFrameAt=performance.now()}
+    return
+  }
+  if(!validFrame(data)){
+    lastFrameAt=0;clearInput();room.ingest(null);occlusion.clear();return
+  }
+  if(data.placement!==frame?.placement&&data.anchor)clearRoom()
   lastFrameAt=performance.now()
   frame=data
+  if($('depth').checked&&data.tracking==='normal'&&!!data.goggles===split){
+    room.ingest(data,lastFrameAt)
+    occlusion.set(data,lastFrameAt)
+  }else{room.ingest(null);occlusion.clear()}
   if(pending&&lastFrameAt-pending.started>1800)pending=null
   if(frame.anchor&&pending&&frame.placement!==pending.prior){
     const inv=new T.Matrix4().fromArray(frame.view).invert().elements
@@ -414,11 +678,12 @@ function onFrame(data){
   }
 }
 function onEvent(data){
+  if(data.selfie!=null)confirmCamera(!!data.selfie)
   if(data.message&&!data.recording&&!data.goggles)notify(data.message)
   if(data.preview!=null)setPreview(data.preview)
   if(data.goggles!=null){
     split=!!data.goggles
-    if(split&&companion==='follow')stopCompanion()
+    if(split)stopCompanion()
     hud.hidden=split||recording
     if(!split&&data.message)notify(data.message)
   }
@@ -443,7 +708,13 @@ function startCompanion(mode,after=null){
   if(cast.length!==1||preview||!frame?.anchor||!lastFrameAt||frame.tracking!=='normal'||performance.now()-lastFrameAt>1800||seatAnchor){
     return notify('ARで1人を床に配置し、追跡が正常な状態でお試しください')
   }
-  if(mode==='follow'&&split)return notify('ゴーグル中は着席して使用してください')
+  if(selfie||split)return notify('通常の外カメラでお試しください')
+  if(!context().boxes.some(b=>b.kind==='floor'))return notify('先に「交流」で移動できる床を登録してください')
+  manual()
+  const leader=actorAt(cast[0],0,placement())
+  group.position.x=leader.x
+  group.position.z=leader.z
+  cast[0].slot=cast[0].chair=null
   companion=mode;approachFor=after;lookAtUser=true;change('idle');syncCompanion()
 }
 $('gaze').onchange=()=>{lookAtUser=$('gaze').checked}
@@ -460,9 +731,12 @@ function controller(data){
     pad.at=performance.now()
     pad.x=T.MathUtils.clamp(data.x,-1,1);pad.y=T.MathUtils.clamp(data.y,-1,1)
   }
+  if(items.kind&&['west','south','north'].includes(data.button)){
+    return itemAction(data.button==='west'?'give':data.button==='north'&&items.kind==='drink'?'cheers':'use')
+  }
   switch(data.button){
     case 'south':change('jump');break
-    case 'east':stopCompanion();change('idle');break
+    case 'east':stopAll();break
     case 'west':gesture=gesture==='kiss'?'pat':'kiss';$('gesture').value=gesture;notify(actions[gesture]);break
     case 'north':startCompanion('approach',gesture);break
     case 'left':lookAtUser=!lookAtUser;syncCompanion();break
@@ -470,11 +744,14 @@ function controller(data){
     case 'menu':if(split)goggles(false);else hud.hidden=!hud.hidden;break
   }
 }
-window.MW={frame:onFrame,event:onEvent,native,send,controller}
+window.MW={pose:jpeg=>{if(selfie&&liveActive&&!switching)return live.push(jpeg)},frame:onFrame,event:onEvent,native,send,controller}
 on('clean',()=>{hud.hidden=true;notify('タップで操作を再表示',1400)})
 on('goggles',()=>show('safety'))
 function goggles(enabled){
-  if(companion==='follow')stopCompanion()
+  if(enabled&&(selfie||switching))return
+  stopCompanion()
+  furnitureUI.cancel()
+  occlusion.clear()
   split=enabled
   stick.x=stick.y=0
   hud.hidden=enabled||recording
@@ -490,8 +767,10 @@ on('enter',()=>{
   goggles(true)
 })
 canvas.onclick=e=>{
+  if(consumed){consumed=false;return}
   if(split){goggles(false);return}
   if(hud.hidden){hud.hidden=false;return}
+  if(furnitureUI.marking){furnitureUI.put(e.clientX/innerWidth,e.clientY/innerHeight);return}
   if(!recording&&!preview)place(e.clientX/innerWidth,e.clientY/innerHeight)
 }
 on('video',()=>{
@@ -525,12 +804,18 @@ function resize(){
   camera.aspect=(split?width/2:width)/heightPx
 }
 function positionCamera(){
-  camera.matrixAutoUpdate=preview
+  camera.matrixAutoUpdate=preview||selfie
   camera.aspect=(split?width/2:width)/heightPx
   // Do not overlay a full-screen projection on a half-screen camera (or vice versa).
-  world.visible=preview||!!(frame?.anchor&&lastFrameAt&&performance.now()-lastFrameAt<1800&&!!frame.goggles===split)
-  if(preview){
+  world.visible=preview||(selfie?tracking():!!(frame?.anchor&&lastFrameAt&&performance.now()-lastFrameAt<1800&&!!frame.goggles===split))
+  if(preview||selfie){
+    camera.zoom=selfie?+$('frontSize').value/100:1
     camera.updateProjectionMatrix()
+    if(selfie){
+      camera.projectionMatrix.elements[8]-=+$('frontX').value/50
+      camera.projectionMatrix.elements[9]+=+$('frontY').value/50
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+    }
     const span=($('formation').value==='rows'?Math.ceil(cast.length/2):cast.length)
     const distance=height*Math.max(2.45,(1.15+(span-1)*+$('gap').value)*1.55/camera.aspect)
     camera.position.set(0,height*.81,distance)
@@ -552,13 +837,23 @@ function update(dt){
   const activePad=pad.connected&&pad.at>0&&performance.now()-pad.at<800&&!sheet.open
   const touch=Math.hypot(stick.x,stick.y)>.12
   const x=touch?stick.x:activePad?pad.x:0,y=touch?stick.y:activePad?pad.y:0
-  const valid=preview||!!(lastFrameAt&&frame?.anchor&&!!frame.goggles===split&&frame.tracking==='normal'&&performance.now()-lastFrameAt<900)
+  const valid=tracking()&&!switching&&!pending
+  const env=context()
+  const move=(dx,dz,angle,requireFloor)=>{
+    const next=formationStep(cast,placement(),dx,dz,angle,{
+      boxes:env.boxes,user:preview?null:env.user,split,requireFloor
+    })
+    if(!next)return false
+    heading=next.yaw-yaw
+    group.position.x=next.x;group.position.z=next.z
+    return true
+  }
   if(!valid)clearInput()
-  const walk=valid?stride(x,y,Math.atan2(view[8],view[10])+yaw,run,height,dt):null
+  const walk=valid&&!selfie&&!switching?stride(x,y,Math.atan2(view[8],view[10])+yaw,run,height,dt):null
   if(walk&&companion!=='off'){companion='off';approachFor=null;syncCompanion()}
   if(!valid&&companion!=='off')stopCompanion()
-  if(companion==='follow'&&split)stopCompanion()
-  if(companion!=='off'&&valid&&!preview&&!walk&&cast.length===1){
+  if((split||selfie)&&companion!=='off')stopCompanion()
+  if(companion!=='off'&&valid&&!preview&&!walk&&cast.length===1&&dt>0&&!sheet.open){
     const px=view[12]-world.position.x,pz=view[14]-world.position.z
     const dx=px-group.position.x,dz=pz-group.position.z
     const gap=Math.max(.7,Math.min(1.6,height*.65))
@@ -568,9 +863,13 @@ function update(dt){
     const vx=tx-group.position.x,vz=tz-group.position.z,len=Math.hypot(vx,vz)
     const step=Math.min(Math.max(0,len-(companion==='approach'?gap:.18)),dt*Math.min(.8,height*.52))
     if(step>.00001&&dist>gap*.8){
-      if(action!=='walk')change('walk')
-      heading=Math.atan2(vx,vz)-yaw
-      travel+=step/height;group.position.x+=vx/len*step;group.position.z+=vz/len*step
+      if(move(vx/len*step,vz/len*step,Math.atan2(vx,vz),true)){
+        if(action!=='walk')change('walk')
+        travel+=step/height
+      }else{
+        stopCompanion()
+        notify('床の範囲または障害物を確認してください')
+      }
     }else{
       if(action==='walk')change('idle')
       if(dist>.02)heading=Math.atan2(dx,dz)-yaw
@@ -582,11 +881,12 @@ function update(dt){
   }
   if(walk&&action!=='jump'){
     const desired=run?'run':'walk'
-    if(action!==desired||!playing)change(desired)
-    heading=walk.heading-yaw
-    travel+=walk.distance
-    group.position.x+=walk.x
-    group.position.z+=walk.z
+    if($('mode').value!=='manual')manual()
+    if(cast.some(a=>a.chair))regroup()
+    if(move(walk.x,walk.z,walk.heading,false)){
+      if(action!==desired||!playing)change(desired)
+      travel+=walk.distance
+    }else if(action==='walk'||action==='run')change('idle')
   }else if((companion==='off'&&(action==='walk'||action==='run'))||(action==='jump'&&time>=.94)||(['kiss','pat'].includes(action)&&time>=2.6))change('idle')
   if(sheet.open&&duration()&&!$('moves').hidden)showTime()
   if(playing){
@@ -603,37 +903,84 @@ function update(dt){
   const formation=$('formation').value
   const physics=$('physics').checked
   group.updateWorldMatrix(true,false)
-  for(const [i,a] of cast.entries()){
-    const [x,z]=lane(i,cast.length,formation,+$('gap').value)
+  const config=placement()
+  const mode=$('mode').value
+  const liveMotion=liveActive&&valid?live.sample($('live').value):null
+  const automated=mode!=='manual'&&!selfie&&action==='idle'&&companion==='off'
+  const hold=items.busy||items.owner>=0
+  const origin=world.position.clone()
+  origin.y+=group.position.y
+  const item=items.focus?.clone().sub(origin)
+  if(automated){
+    const actors=cast.map((a,i)=>({...actorAt(a,i,config),locked:!!a.chair}))
+    latestPoses=autonomy.step({mode,actors,dt:hold||sheet.open?0:dt,
+      user:env.user,item:item&&{x:item.x,y:item.y,z:item.z,kind:items.kind},boxes:env.boxes,
+      tracking:valid&&playing&&!hold&&!sheet.open,trusted:valid&&!seatAnchor&&!pending&&!split,split})
+  }else latestPoses=[]
+  const states=cast.map((a,i)=>{
+    let pose=latestPoses[i]
+    if(pose){
+      a.slot=relativeSlot(pose,config)
+      if(hold&&pose.action!=='sit')pose=null
+    }
+    const slot=a.slot||relativeSlot(actorAt(a,i,config),config)
     a.root.scale.setScalar(height)
-    a.root.position.set(x*height,0,z*height)
+    a.root.position.set(slot.x,0,slot.z)
+    a.root.rotation.y=slot.yaw
     const external=action==='external'&&!!a.spec.motion
     const preset=$('idleStyle').value
     const style=preset==='auto'?i%6:+preset
-    const gaze=lookAtUser&&valid&&['idle','kiss','pat','walk','sit'].includes(action)?a.root.worldToLocal(new T.Vector3(view[12],view[13],view[14])):null
-    if(!external)a.driver.pose({action:action==='external'?'idle':action,time:action==='idle'?time+i*.83:time,dt,distance:travel,ai,style,gaze,seat:(seat||floorOffset)/height})
+    const current=liveMotion?.action||pose?.action||(a.chair&&action==='idle'?'sit':action==='external'?'idle':action)
+    const look=pose?.gaze
+    const goal=look?new T.Vector3(look.x,look.y,look.z).add(origin):lookAtUser?new T.Vector3(view[12],view[13],view[14]):null
+    const gaze=goal&&valid&&['idle','kiss','pat','walk','sit','wave','clap','cheer'].includes(current)?a.root.worldToLocal(goal):null
+    if(!external)a.driver.pose({action:current,time:liveMotion?.time??pose?.time??(current==='idle'?time+i*.83:time),
+      dt,distance:pose?.distance??travel,ai:liveMotion?.ai||ai,style,gaze,
+      expression:liveMotion?.expression||pose?.expression,seat:(pose?.seat||a.chair?.seat||seat||floorOffset)/height})
+    return {current,external}
+  })
+  renderedActions=states.map(s=>s.current)
+  const table=env.boxes.find(b=>b.kind==='table'&&inside(b,env.actors[items.role]||env.actors[0],height*.43))
+  items.update({cast,camera,dt,height,split,floor:group.position.y,table:table?table.y+table.h:null,
+    valid,blocked:selfie||action==='external'||action==='ai',actions:renderedActions,
+    species:cast.map(a=>a.species||'human')})
+  for(const [i,a] of cast.entries()){
+    const {external}=states[i]
     a.update(dt,external?Math.min(time,a.duration):time,formation!=='original',physics,external)
   }
 }
 function draw(){
-  ring.visible=!hud.hidden&&!recording&&!seatAnchor
+  ring.visible=!hud.hidden&&!recording&&!seatAnchor&&!selfie
+  guides(room.manual,group.position.y,!hud.hidden&&!recording&&!selfie&&$('guides').checked)
+  const renderView=()=>{
+    if(!preview&&!selfie&&world.visible&&tracking()&&$('depth').checked)occlusion.draw(renderer,camera,frame,performance.now())
+    renderer.render(scene,camera)
+  }
   renderer.clear()
   if(split){
     for(let i=0;i<2;i++){
       const eye=Math.floor(width/2)
       renderer.setViewport(i===0?0:width-eye,0,eye,heightPx)
-      renderer.render(scene,camera)
+      renderView()
     }
   }else{
     renderer.setViewport(0,0,width,heightPx)
-    renderer.render(scene,camera)
+    renderView()
   }
 }
 function diagnostics(now){
   const tracking=!frame||!lastFrameAt?'準備中':now-lastFrameAt>1800?'追跡中断':frame.tracking==='normal'?'正常':frame.tracking
-  $('tracking').textContent=preview?'試写 · '+cast.length+'人':tracking+' · '+(frame?.anchor?'固定済み':'未配置')
+  const active=$('mode').value!=='manual'||companion!=='off'||liveActive
+  $('interrupt').hidden=!active
+  const floors=context().boxes.some(b=>b.kind==='floor')
+  const status=cast.map((a,i)=>(i+1)+' '+(actions[renderedActions[i]]||renderedActions[i]||actions[action]||action))
+  $('socialStatus').textContent=(floors?'床を登録済み':'床未確認・自律移動なし')+'　'+status.join(' / ')
+  if(!$('social').hidden&&sheet.open||$('itemInfo').dataset.phase!==items.phase)syncItems()
+  $('tracking').textContent=selfie?'内カメラ · '+(liveActive?(live.sample($('live').value)?'認識中':'全身を映す'):'鏡像'):preview?'試写 · '+cast.length+'人':tracking+' · '+(frame?.anchor?'固定済み':'未配置')
   $('stats').textContent=[
     preview?'試写中':frame?.info,
+    !preview&&!selfie&&$('depth').checked?(frame?.depthMode||'深度準備中'):'深度オフ',
+    $('socialStatus').textContent,
     pad.connected&&performance.now()-pad.at<800?'コントローラー接続中':'コントローラー未入力',
     fps+' fps  動作 '+(elapsed/frames).toFixed(1)+' ms / フレーム',
     '頂点・画像の概算 '+Math.ceil(cast.reduce((n,a)=>n+a.bytes,0)/1048576)+' MiB\n描画 '+renderer.info.memory.geometries+' 形状 / '+renderer.info.memory.textures+' 画像',
