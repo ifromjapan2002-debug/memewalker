@@ -61,8 +61,10 @@ export function pleatedSkort(rows,h,hip,limbs,style){
         // switch bones at the sign of X. This keeps the pleated hem continuous.
         const u=Math.max(0,Math.min(1,.5+s*1.15)),side=u*u*(3-2*u)
         // Front follows the thighs; back drapes primarily from the pelvis.
-        const weight=(.56+.36*Math.max(0,c)+.12*Math.abs(s))*t*(2-t)
-        ring.push(add(p,[[hip,1-weight],[left,weight*side],[right,weight*(1-side)]],style.jacketColor))
+        const weight=(.40+.50*Math.max(0,c)+.16*Math.abs(s))*t*(2-t)
+        const id=add(p,[[hip,1-weight],[left,weight*side],[right,weight*(1-side)]],style.jacketColor)
+        vertices[id].sitDrape=seatedSkortOffset(p,h,a,fold)
+        ring.push(id)
       }
       ;(inside?inner:outer).push(ring)
     }
@@ -84,9 +86,13 @@ export function pleatedSkort(rows,h,hip,limbs,style){
 // Pose-space corrective shape in the original bind coordinates. Extend the
 // front over the lap, release the sides, and tuck the back toward the seat.
 // The inner and outer wall receive the same continuous field.
-export function seatedSkortOffset([x,y,z],h){
+export function seatedSkortOffset([x,y,z],h,a=Math.atan2(x,z-.008),fold=0){
   const t=Math.max(0,Math.min(1,(h+.035-y)/.154))
-  const e=t*t*(3-2*t),a=Math.atan2(x,z-.008)
-  const front=Math.max(0,Math.cos(a)),back=Math.max(0,-Math.cos(a))
-  return [.022*Math.sin(a)*e,-.050*front*e+.040*back*e,.020*front*e-.012*back*e]
+  const e=t*t*(3-2*t),s=Math.sin(a),c=Math.cos(a)
+  const front=Math.max(0,c),back=Math.max(0,-c)
+  // Release 80% of the accordion depth over the lap. Both cloth walls use
+  // the exact same angular sample, preserving thickness at their paired hem.
+  const relax=.8*fold*e
+  return [-.012*s*e-relax*s,-.063*front*e+.044*back*e,
+    .039*front*e-.012*back*e-relax*c]
 }

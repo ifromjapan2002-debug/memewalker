@@ -6,7 +6,7 @@ import {loadModel} from '../src/assets.js'
 import {createDriver} from '../src/motion.js'
 import {avatarBytes,avatarFile,features,expressions} from '../src/creator-model.js'
 import {connectedWardrobe} from '../src/creator-connected.js'
-import {bodyLayers,pleatedSkort} from '../src/creator-layers.js'
+import {bodyLayers,pleatedSkort,seatedSkortOffset} from '../src/creator-layers.js'
 import {rearHair,frontFringe} from '../src/creator-hair.js'
 import {shade,mix} from '../src/creator-mesh.js'
 import {fittedTorso,adultTorso} from '../src/creator-anatomy.js'
@@ -513,4 +513,18 @@ test('seated skort exports a local corrective morph and activates only on bent f
     actor.update(.016,1,false,false,false)
     assert.equal(skirt.morphTargetInfluences[i],0)
   }finally{actor.dispose()}
+})
+
+test('seated drape relaxes pleats while keeping the paired fabric walls aligned',()=>{
+  const h=.47,a=.2,t=1,s=Math.sin(a),c=Math.cos(a),y=h-.119
+  const delta=fold=>seatedSkortOffset([s*(.13+fold),y,.008+c*(.114+fold)],h,a,fold)
+  const ridge=delta(.0075),valley=delta(-.0075)
+  const radial=(ridge[0]-valley[0])*s+(ridge[2]-valley[2])*c
+  near(radial,-.012,1e-5)
+  assert.ok(ridge[1]<-.05)
+  for(const a of [0,.5,1.5,3.14]){
+    const p=[Math.sin(a)*.13,y,.008+Math.cos(a)*.114]
+    const inner=[p[0]-.002*Math.sin(a),p[1],p[2]-.002*Math.cos(a)]
+    assert.deepEqual(seatedSkortOffset(p,h,a,.0075),seatedSkortOffset(inner,h,a,.0075))
+  }
 })

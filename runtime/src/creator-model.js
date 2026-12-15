@@ -3,7 +3,7 @@ import {meshBuilder,faceParts,shade,mix} from './creator-mesh.js'
 import {encodeModel} from './creator-glb.js'
 import {fittedTorso,adultTorso} from './creator-anatomy.js'
 import {connectedWardrobe} from './creator-connected.js'
-import {bodyLayers,pleatedSkort,seatedSkortOffset} from './creator-layers.js'
+import {bodyLayers,pleatedSkort} from './creator-layers.js'
 import {Color} from 'three'
 import {rearHair,frontFringe} from './creator-hair.js'
 
@@ -332,7 +332,8 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
       for(const key of ['body','jacket','shorts','socks'])if(fit[key])layer[key].indexed(fit[key].vertices,fit[key].triangles)
       if(d.bottom===1){
         const skirt=pleatedSkort(rows,h,hip,limbs,d)
-        layer.skirt.morph(p=>({sitDrape:seatedSkortOffset(p,h)}))
+        const offsets=new Map(skirt.vertices.map(v=>[v.p,v.sitDrape]))
+        layer.skirt.morph(p=>({sitDrape:offsets.get(p)}))
         layer.skirt.indexed(skirt.vertices,skirt.triangles)
         layer.skirt.morph(null)
       }
