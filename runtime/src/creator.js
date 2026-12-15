@@ -268,9 +268,9 @@ export async function openCreator({count=1,target=0}={}){
       presets.forEach(([name,d],i)=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
     }else if(key==='records')showLibrary()
     else if(session.style.assetBase===1){
-      const available={face:['width'],color:['iris'],hair:['hair'],figure:['height'],outfit:['jacketColor','trim']}
+      const available={face:['width'],color:['iris'],hair:['fringeLength','sideLength','backLength','hair'],figure:['height'],outfit:['jacketColor','trim']}
       const note=document.createElement('p')
-      note.textContent='CC0 実メッシュ試作：元の形状・衣装・表情・骨格を保持します。表示中の項目だけ編集可能です。色は元のテクスチャへの色調調整です。'
+      note.textContent='CC0 実メッシュ試作：元のメッシュ・衣装・表情を保持します。髪の長さは前髪・横髪・後ろ髪ごとに調整できます（髪型交換ではありません）。色は元のテクスチャへの色調調整です。'
       editor.append(note)
       for(const k of available[key]||[])field(k)
     }else for(const k of groups[key][1])field(k)
