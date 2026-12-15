@@ -288,11 +288,59 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     const rows=fittedTorso(h-.027,y,build,width,puff).slice(1)
     const surface=connectedWardrobe(rows,{hip,spine,chest,limbs},{h,y,a,build,width},d)
     g.indexed(surface.vertices,surface.triangles)
-    // Fit a subtle front seam to the sampled garment instead of assuming
-    // a fixed depth. The connected surface supplies its own silhouette.
-    const path=rows.slice(1,-2).map(row=>[0,row[0][1],row[0][2]+.0018])
-    stroke(skin,puff?ivory:shade(coat,.78),path,.0015,6,28)
-    loft(chest,sailor?ivory:dark,[[y+.024,.043,.041],[y+.038,.033,.034],[y+.043,.031,.033]],24)
+    // Project the garment trim onto the actual ring surface and reuse its
+    // skin weights. No fixed-depth decorations floating above the chest.
+    const frontZ=(row,x)=>{
+      const sign=x<0?-1:1
+      for(let i=0;i<8;i++){
+        const a=row[(32+sign*i)%32],b=row[(32+sign*(i+1))%32]
+        if(Math.abs(x)<=Math.abs(b[0])){
+          const t=clamp((x-a[0])/(b[0]-a[0]||.00001))
+          return a[2]+(b[2]-a[2])*t
+        }
+      }
+      return row[(32+sign*8)%32][2]
+    }
+    const project=(x,v,offset=.0018)=>{
+      let j=rows.findIndex(row=>row[0][1]>=v)
+      if(j<0)j=rows.length-1
+      j=Math.max(1,j)
+      const a=rows[j-1],b=rows[j],t=clamp((v-a[0][1])/(b[0][1]-a[0][1]))
+      return [x,v,frontZ(a,x)*(1-t)+frontZ(b,x)*t+offset]
+    }
+    const panel=(sections,color,offset=.0018)=>{
+      const vertices=sections.flatMap(([v,left,right])=>[left,right].map(x=>{
+        const p=project(x,v,offset)
+        return {p,bone:surface.weightAt(p),color}
+      }))
+      const triangles=[]
+      for(let i=0;i<vertices.length-2;i+=2)triangles.push([i,i+1,i+2],[i+1,i+3,i+2])
+      g.indexed(vertices,triangles)
+    }
+    if(d.jacket===3){
+      // Fitted blazer opening and separate lapels. The white shirt narrows
+      // toward the waist; lapel outlines follow the body morph.
+      const top=y+.026,mid=y-.010,bottom=y-.105
+      panel([[bottom,-.002,.002],[y-.064,-.015,.015],[mid,-.034,.034],[top,-.022,.022]],ivory)
+      panel([[bottom,-.004,-.001],[y-.064,-.037,-.014],[mid,-.052,-.032],[top,-.035,-.021]],shade(coat,.62),.0026)
+      panel([[bottom,.001,.004],[y-.064,.014,.037],[mid,.032,.052],[top,.021,.035]],shade(coat,.62),.0026)
+      const center=project(0,y-.028,.0048)
+      ball(chest,d.trim,center,[.009,.009,.0045],12,8)
+      for(const sign of [-1,1]){
+        const v=y-.028
+        const a=project(0,v,.004),b=project(sign*.031,v+.013,.004),c=project(sign*.031,v-.015,.004)
+        const vertices=[a,b,c].map(p=>({p,bone:surface.weightAt(p),color:d.trim}))
+        g.indexed(vertices,[sign===1?[0,2,1]:[0,1,2]])
+      }
+      for(const v of [y-.135,y-.17]){
+        const p=project(0,v,.003)
+        ball(surface.weightAt(p),d.trim,p,[.0034,.0034,.002],10,6)
+      }
+    }
+    const path=rows.slice(1,-2).filter(row=>d.jacket!==3||row[0][1]<y-.107)
+      .map(row=>[0,row[0][1],row[0][2]+.0018])
+    if(path.length>1)stroke(surface.weightAt,puff?ivory:shade(coat,.78),path,.0013,6,24)
+    // The torso already ends at the collar; avoid an extra bulky ring over it. 
   }
 }
 

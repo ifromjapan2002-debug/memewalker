@@ -15,7 +15,9 @@ export function connectedWardrobe(rows,rig,dims,style){
     const [x,v]=p
     for(const l of limbs)if(l.sign*x>0&&v>y-.067){
       const t=smooth((Math.abs(x)-a*.61)/(a*.51))*smooth((v-y+.067)/.06)
-      if(t>0)return [chest,l.arm,t*.55]
+      // Keep the shoulder cap anchored to the chest; the old blend lifted
+      // inner shoulder vertices into spikes as the T-pose arms lowered.
+      if(t>0)return [chest,l.arm,t*.12]
     }
     return v<h+.065?blend(hip,spine,(v-h+.025)/.09):blend(spine,chest,(v-h-.065)/Math.max(.025,y-h-.12))
   }
@@ -39,15 +41,24 @@ export function connectedWardrobe(rows,rig,dims,style){
       winding+=Math.atan2(Math.sin(diff),Math.cos(diff))
     }
     const direction=winding<0?-1:1
-    let previous=loop
+    let previous=loop,section=0
+    // Preserve the actual perimeter phase in the transition rings. Gradually
+    // regularize it farther from the outlet, where the limb is cylindrical.
+    const unwrapped=[angles[0]]
+    for(let i=1;i<angles.length;i++){
+      const diff=angles[i]-angles[i-1]
+      unwrapped.push(unwrapped.at(-1)+Math.atan2(Math.sin(diff),Math.cos(diff)))
+    }
     for(const [cx,cy,cz,ra,rb] of sections){
       const next=loop.map((_,i)=>{
-        const theta=angles[0]+direction*2*Math.PI*i/loop.length
+        const even=angles[0]+direction*2*Math.PI*i/loop.length
+        const relax=axis==='x'?Math.min(1,(section+1)/3):Math.min(1,(section+1)/2)
+        const theta=unwrapped[i]+(even-unwrapped[i])*relax
         const p=axis==='x'?[cx,cy+ra*Math.cos(theta),cz+rb*Math.sin(theta)]:
           [cx+ra*Math.cos(theta),cy,cz+rb*Math.sin(theta)]
         return add(p,weight(p),color)
       })
-      stitch(previous,next);previous=next
+      stitch(previous,next);previous=next;section++
     }
     return previous
   }
@@ -60,7 +71,7 @@ export function connectedWardrobe(rows,rig,dims,style){
     for(let i=i1-1;i>=i0;i--)loop.push(rings[j1][i])
     for(let j=j1-1;j>j0;j--)loop.push(rings[j][i0])
     const armSections=[
-      [a+.018,y-.004,0,.040,.040],[a+.049,y-.002,0,.037,.036],
+      [a+.016,y-.008,0,.029,.033],[a+.034,y-.003,0,.033,.035],[a+.055,y,0,.035,.035],
       [elbow-.055,y,0,.031,.030],[elbow-.027,y,0,.028,.027],
       [elbow,y,0,.028,.027],[elbow+.027,y,0,.031,.030],
       [elbow+.055,y,0,.028,.027],[wrist-.040,y,0,.023,.024],
@@ -68,7 +79,7 @@ export function connectedWardrobe(rows,rig,dims,style){
     ].map(([x,v,z,ry,rz])=>[sign*x,v,z,ry*build,rz*build])
     tube(loop,'x',armSections,p=>{
       const x=Math.abs(p[0])
-      if(x<a+.055)return blend(chest,arm,(x-a+.004)/.059)
+      if(x<a+.069)return blend(chest,arm,(x-a+.004)/.073)
       return blend(arm,lower,(x-elbow+.043)/.086)
     },coat)
   }
@@ -99,5 +110,5 @@ export function connectedWardrobe(rows,rig,dims,style){
   // boundaries, normals and weights in the one indexed garment surface.
   const used=new Set(triangles.flat()),mapping=new Map(),compact=[]
   for(let i=0;i<vertices.length;i++)if(used.has(i)){mapping.set(i,compact.length);compact.push(vertices[i])}
-  return {vertices:compact,triangles:triangles.map(f=>f.map(i=>mapping.get(i)))}
+  return {vertices:compact,triangles:triangles.map(f=>f.map(i=>mapping.get(i))),weightAt:rootWeight}
 }

@@ -220,3 +220,14 @@ test('one-piece profile imports and runs walk, sit and dance at extreme proporti
     }finally{actor.dispose()}
   }
 })
+
+test('tailored one-piece adult exports a finite surface and retains the selected garment',async()=>{
+  const d=settings({...presets[4][1],jacket:3})
+  assert.equal(d.jacket,3)
+  const actor=await loadModel(avatarFile(d))
+  try{
+    const g=actor.root.getObjectByName('Wardrobe').geometry
+    assert.ok(g.attributes.position.array.every(Number.isFinite))
+    assert.ok(g.attributes.normal.array.every(Number.isFinite))
+  }finally{actor.dispose()}
+})

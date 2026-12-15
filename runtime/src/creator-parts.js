@@ -5,7 +5,7 @@ export const parts = {
   fringe:['流し','ラウンド','センター'],
   sides:['ショート','揺れる束','三つ編み'],
   back:['ボブ','ツインテール','お団子','ロング'],
-  jacket:['パーカー','ブルゾン','セーラー'],
+  jacket:['パーカー','ブルゾン','セーラー','テーラード'],
   shoes:['スニーカー','ブーツ','ハイカット'],
   ornament:['なし','星のピン','丸めがね','ヘッドホン'],
   makeup:['なし','チーク','そばかす','リップ']
@@ -37,7 +37,7 @@ export const presets = [
     height:148,heads:4.3,build:92,eyeSize:22,jaw:-54,angle:-20,sides:2,back:1,fringe:1,jacket:2,shoes:1,ornament:2,makeup:3}],
   ['成人・ロングヘア',{...defaults,bodyProfile:1,height:160,heads:6.5,legs:109,shoulders:100,build:96,
     hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1}],
-  ['成人・一体型',{...defaults,bodyProfile:2,height:160,heads:6.5,legs:109,shoulders:95,build:96,
+  ['成人・一体型',{...defaults,bodyProfile:2,jacket:3,height:160,heads:6.5,legs:109,shoulders:95,build:96,
     hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1}]
 ]
 export function settings(raw={}) {
