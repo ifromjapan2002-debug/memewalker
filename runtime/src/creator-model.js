@@ -1,6 +1,7 @@
 import {settings} from './creator-parts.js'
 import {meshBuilder,faceParts,shade,mix} from './creator-mesh.js'
 import {encodeModel} from './creator-glb.js'
+import {fittedTorso} from './creator-anatomy.js'
 
 export const features=['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']
 export const expressions=['blink','happy','aa','angry','sad','surprised']
@@ -140,7 +141,8 @@ function hairstyle(g,head,local,r,s,d){
 }
 
 function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
-  const {ball,loft,stroke}=g
+  const {ball,loft,stroke,rings}=g
+  const modern=d.bodyProfile===1
   const b=d.build*.01,build=.5+b*.5,width=d.shoulders*.01
   const a=.103*width*build,w=.097*build,u=.094*width*build
   const floor=h-.035,waist=h+.047
@@ -148,14 +150,18 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
   const puff=d.jacket===1, sailor=d.jacket===2
   const skin=([,v])=>v<waist?[hip,spine,clamp((v-h+.013)/.06)]:[spine,chest,clamp((v-waist)/(y-waist))]
   ball(hip,navy,[0,h-.005,0],[w,.058,.061])
-  loft(skin,coat,[
+  if(modern)rings(skin,([x,v,z])=>mix(shade(coat,.83),coat,clamp(.6+z*3)),fittedTorso(floor,y,build,width,puff))
+  else loft(skin,coat,[
     [floor,.004,.003],[floor+.002,w,.064],[h,w*1.063,.069],[waist,w*(puff?1.13:.967),puff?.071:.062],
     [(waist+y)/2,u*(puff?1.16:1),.066],[y-.013,u*1.145,.067],
     [y+.012,u*1.146,.061],[y+.03,u*.81,.046],[y+.039,.028,.034]
   ],32)
-  loft(skin,dark,[[floor,w*.96,.064],[floor+.004,w*1.03,.067],[floor+.022,w*1.064,.07]],32)
-  loft(skin,trim,[[floor+.011,w*1.06,.07],[floor+.015,w*1.075,.071]],32)
-  stroke(neck,d.skin,[[0,y+.007,0],[0,headY,0]],.033,18)
+  if(!modern){
+    loft(skin,dark,[[floor,w*.96,.064],[floor+.004,w*1.03,.067],[floor+.022,w*1.064,.07]],32)
+    loft(skin,trim,[[floor+.011,w*1.06,.07],[floor+.015,w*1.075,.071]],32)
+  }
+  if(modern)loft(neck,d.skin,[[y+.016,.031,.031],[y+.036,.027,.029],[headY-.005,.027,.029],[headY,.032,.031]],24)
+  else stroke(neck,d.skin,[[0,y+.007,0],[0,headY,0]],.033,18)
   if(!puff&&!sailor)ball(chest,dark,[0,y+.008,-.055],[u*.96,.052,.051])
   loft(chest,sailor?ivory:dark,[[y+.015,.069,.054],[y+.035,.06,.045],[y+.052,.045,.039]],24)
   if(puff){
@@ -206,16 +212,45 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     const arm=joint('UpperArm',chest,p(a)),lower=joint('LowerArm',arm,p(elbow)),hand=joint('Hand',lower,p(wrist))
     const armWeight=([x])=>[arm,lower,clamp((Math.abs(x)-elbow+.034)/.068)]
     const sleeve=(start,end,size,color,weight=armWeight)=>stroke(weight,color,[p(start),p(end)],size,18,10)
-    ball(arm,coat,p(a),[.043*build,.039*build,.042*build],16,10)
-    sleeve(a,wrist-.014,[.043*build,.041*build,.034*build,puff?.042:.034,.029],coat)
-    sleeve(a+.047,a+.071,.043*build,sailor?ivory:trim,arm)
-    sleeve(a+.079,a+.086,.042*build,ivory,arm)
-    sleeve(wrist-.035,wrist+.002,[.033,.029,.025],dark,lower)
-    sleeve(wrist-.016,wrist-.009,.03,trim,lower)
-    ball(hand,d.skin,p(wrist+.023),[.041,.02,.028])
-    // Opposed thumb and individual rounded fingertips.
-    ball(hand,d.skin,p(wrist+.029,y-.008,.022),[.024,.012,.014])
-    for(let i=0;i<4;i++)ball(hand,d.skin,p(wrist+.053-(i-1.5)**2*.003,y+.002,(i-1.5)*.0125),[.018,.012,.007],8,6)
+    if(modern){
+      const b=build
+      const xs=[a-.014,a+.018,a+.058,elbow-.035,elbow,elbow+.034,wrist-.045,wrist-.014]
+      stroke(armWeight,coat,xs.map(x=>p(x)),[.032*b,.043*b,.038*b,.028*b,.026*b,.029*b,.022*b,.021*b],24,36,.86)
+    }else{
+      ball(arm,coat,p(a),[.043*build,.039*build,.042*build],16,10)
+      sleeve(a,wrist-.014,[.043*build,.041*build,.034*build,puff?.042:.034,.029],coat)
+      sleeve(a+.047,a+.071,.043*build,sailor?ivory:trim,arm)
+      sleeve(a+.079,a+.086,.042*build,ivory,arm)
+    }
+    if(modern){
+      sleeve(wrist-.028,wrist+.002,[.024,.022,.020],dark,lower)
+      // Palm and tapered digits follow the humanoid hand. Finger names
+      // use the VRM 1.0 standard, with distinct distal joints.
+      const skinTone=d.skin
+      stroke(hand,skinTone,[p(wrist-.006),p(wrist+.009),p(wrist+.029),p(wrist+.048)],
+        [.018,.021,.025,.020],20,16,1.38)
+      const names=['Index','Middle','Ring','Little'],lens=[.040,.046,.042,.033]
+      for(let i=0;i<4;i++){
+        const z=(1.5-i)*.013, len=lens[i]
+        const q=[p(wrist+.043,y,z),p(wrist+.043+len*.43,y-.002,z*1.10),
+          p(wrist+.043+len*.76,y-.005,z*1.14),p(wrist+.043+len,y-.009,z*1.15)]
+        const a=joint(names[i]+'Proximal',hand,q[0]),b=joint(names[i]+'Intermediate',a,q[1]),c=joint(names[i]+'Distal',b,q[2])
+        const bind=([x])=>{
+          const t=(Math.abs(x)-wrist-.043)/len
+          return t<.43?[a,b,clamp((t-.26)/.17)]:[b,c,clamp((t-.58)/.18)]
+        }
+        stroke(bind,skinTone,q,[.008,.0074,.0064,.002],12,18,.85)
+      }
+      const q=[p(wrist+.012,y-.004,.019),p(wrist+.024,y-.009,.031),p(wrist+.038,y-.015,.039),p(wrist+.052,y-.019,.04)]
+      const t0=joint('ThumbMetacarpal',hand,q[0]),t1=joint('ThumbProximal',t0,q[1]),t2=joint('ThumbDistal',t1,q[2])
+      stroke(([x])=>Math.abs(x)<wrist+.030?[t0,t1,clamp((Math.abs(x)-wrist-.018)/.012)]:[t1,t2,clamp((Math.abs(x)-wrist-.030)/.010)],skinTone,q,[.012,.010,.008,.003],12,18,.86)
+    }else{
+      sleeve(wrist-.035,wrist+.002,[.033,.029,.025],dark,lower)
+      sleeve(wrist-.016,wrist-.009,.03,trim,lower)
+      ball(hand,d.skin,p(wrist+.023),[.041,.02,.028])
+      ball(hand,d.skin,p(wrist+.029,y-.008,.022),[.024,.012,.014])
+      for(let i=0;i<4;i++)ball(hand,d.skin,p(wrist+.053-(i-1.5)**2*.003,y+.002,(i-1.5)*.0125),[.018,.012,.007],8,6)
+    }
     const x=.048*build,ankle=.052,knee=(h+ankle)*.486
     const leg=joint('UpperLeg',hip,p(x,h)),shin=joint('LowerLeg',leg,p(x,knee,.006)),foot=joint('Foot',shin,p(x,ankle))
     joint('Toes',foot,p(x,.021,.086))
@@ -223,7 +258,10 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     // taking a step. Blend through the hip before the knee/ankle weights.
     const limb=([,v])=>v>h-.053?[hip,leg,clamp((h-v)/.053)]:[leg,shin,clamp((knee-v+.039)/.078)]
     const legPath=[p(x,h+.013),p(x,h-.09),p(x,knee,.006),p(x,(knee+ankle)*.5),p(x,ankle)]
-    stroke(limb,navy,legPath,[.041*build,.045*build,.036*build,(puff?.04:.032)*build,.024],20,24,1.06)
+    if(modern){
+      const path=[p(x,h+.014),p(x,h-.045),p(x,h-.105),p(x,knee+.042,.004),p(x,knee,.006),p(x,knee-.044,.005),p(x,(knee+ankle)*.5),p(x,ankle)]
+      stroke(limb,navy,path,[.039,.049,.043,.031,.028,.032,.030,.020].map(v=>v*build),24,40,1.08)
+    }else stroke(limb,navy,legPath,[.041*build,.045*build,.036*build,(puff?.04:.032)*build,.024],20,24,1.06)
     const top=[.078,.16,.106][d.shoes]
     const shoe=d.shoes===1?navy:ivory
     loft(shin,d.shoes===1?dark:ivory,[[.034,.031,.033,0,sign*x],[top*.9,.039*build,.041,0,sign*x],

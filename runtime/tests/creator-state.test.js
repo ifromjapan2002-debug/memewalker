@@ -57,3 +57,10 @@ test('long hair is append-only and old records keep their original hair choice',
   assert.equal(settings({back:4}).back,defaults.back)
   assert.equal(settings({height:170}).back,defaults.back)
 })
+
+test('old character records retain the legacy body and proportions',()=>{
+  const storage={getItem:()=>JSON.stringify([{id:1,name:'old',style:{height:158,heads:4.8,jacket:2}}]),setItem:()=>{}}
+  const old=library(storage).records[0].style
+  assert.equal(old.bodyProfile,0);assert.equal(old.heads,4.8);assert.equal(old.jacket,2)
+  assert.equal(settings({bodyProfile:1}).bodyProfile,1)
+})

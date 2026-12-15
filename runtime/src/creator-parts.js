@@ -1,6 +1,7 @@
 // Original temporary modular avatar. All lengths are fractions of standing
 // height until serialization. Part numbers are append-only per category.
 export const parts = {
+  bodyProfile:['従来','自然な人体'],
   fringe:['流し','ラウンド','センター'],
   sides:['ショート','揺れる束','三つ編み'],
   back:['ボブ','ツインテール','お団子','ロング'],
@@ -26,14 +27,16 @@ export const defaults = {
   height:158,heads:4.8,shoulders:100,arms:100,legs:100,build:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
   skin:colors.skin[0],hair:colors.hair[0],iris:colors.iris[0],jacketColor:colors.jacketColor[0],trim:colors.trim[0],
-  fringe:0,sides:1,back:0,jacket:0,shoes:0,ornament:1,makeup:1
+  bodyProfile:0,fringe:0,sides:1,back:0,jacket:0,shoes:0,ornament:1,makeup:1
 }
 export const presets = [
   ['ミント',defaults],
   ['あんず',{...defaults,hair:'#753f32',iris:'#4b7857',skin:'#d49369',jacketColor:'#e2694d',trim:'#ffcb6e',
     height:165,heads:5.4,legs:108,brows:54,eyeSize:-27,angle:40,width:-35,sides:0,back:2,fringe:2,jacket:1,shoes:2,ornament:3,makeup:2}],
   ['すみれ',{...defaults,hair:'#b2a1ce',iris:'#6462ad',skin:'#f8cfaf',jacketColor:'#454882',trim:'#ff9176',
-    height:148,heads:4.3,build:92,eyeSize:22,jaw:-54,angle:-20,sides:2,back:1,fringe:1,jacket:2,shoes:1,ornament:2,makeup:3}]
+    height:148,heads:4.3,build:92,eyeSize:22,jaw:-54,angle:-20,sides:2,back:1,fringe:1,jacket:2,shoes:1,ornament:2,makeup:3}],
+  ['成人・ロングヘア',{...defaults,bodyProfile:1,height:160,heads:6.5,legs:109,shoulders:100,build:96,
+    hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1}]
 ]
 export function settings(raw={}) {
   const out={...defaults}

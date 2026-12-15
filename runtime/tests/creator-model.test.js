@@ -154,3 +154,33 @@ test('long hair round trips with independent spring chains and a continuous nose
     }finally{actor.dispose()}
   }
 })
+
+test('CC0-derived body profile is opt-in and has a complete VRM finger rig',async()=>{
+  for(const d of [presets[3][1],settings({...presets[3][1],height:110,heads:4,build:125,legs:112,shoulders:80}),settings({...presets[3][1],height:210,heads:7,build:78,legs:88,shoulders:120})]){
+    const actor=await loadModel(avatarFile(d))
+    try{
+      const suit=actor.root.getObjectByName('Wardrobe'),g=suit.geometry
+      for(const side of ['left','right']){
+        for(const digit of ['Index','Middle','Ring','Little'])for(const part of ['Proximal','Intermediate','Distal'])
+          assert.ok(actor.vrm.humanoid.getNormalizedBoneNode(side+digit+part))
+        for(const part of ['Metacarpal','Proximal','Distal'])assert.ok(actor.vrm.humanoid.getNormalizedBoneNode(side+'Thumb'+part))
+      }
+      assert.ok(g.attributes.position.count<65536)
+      for(const attr of ['position','normal','skinWeight'])assert.ok(g.attributes[attr].array.every(Number.isFinite))
+      for(let i=0;i<g.attributes.skinWeight.count;i++){
+        let total=0
+        for(let j=0;j<4;j++){const k=i*4+j;total+=g.attributes.skinWeight.array[k];assert.ok(g.attributes.skinIndex.array[k]<suit.skeleton.bones.length)}
+        near(total,1)
+      }
+      const driver=createDriver(actor)
+      for(const action of ['walk','run','sit','dance']){
+        for(let i=0;i<20;i++){driver.pose({action,time:i/30,dt:1/30,distance:i/30});actor.update(1/30,i/30,false,true,false)}
+        actor.root.updateMatrixWorld(true)
+        assert.ok(suit.skeleton.bones.every(b=>b.matrixWorld.elements.every(Number.isFinite)))
+      }
+      await actor.setMotion(new File([vrma()],'test.vrma'))
+      actor.update(.016,.5,false,true,true)
+      near(actor.duration,1)
+    }finally{actor.dispose()}
+  }
+})

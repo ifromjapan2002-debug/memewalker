@@ -1,0 +1,15 @@
+# Creator anatomy: CC0-derived body profile
+
+The optional body profile "自然な人体" is an incremental replacement of the existing clothed torso, sleeve, trousers and hand geometry. It does not replace the existing avatar editor, facial morphs, VRM encoder or motion pipeline. Saved records without bodyProfile use legacy mode (0); new mode is 1. The new adult preset starts at 160 cm, 6.5 heads. It is not a completed official heroine.
+
+## Provenance and licence
+
+- Source: https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj
+- Blob SHA-1: `d26635e9326e3cca30778fd7b9c00062b03cce09`. 19,158 vertices including helpers; 13,378 faces in the body group.
+- Licence: https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md and https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md (CC0 1.0 Universal for core graphical assets, separate from AGPL program logic). The OBJ header explicitly identifies the asset as CC0.
+- Extraction: intersect the body-group polygon edges with nine horizontal planes at Y=0.35, 0.75, 1.1, 1.5, 2, 2.5, 3, 3.5, 4. Cast 32 evenly spaced radial rays from X=0, Z=0.65 and select nearest positive intersection. Normalize X by 1.738, Z by subtracting 0.4 and dividing by 1.3. Only these 288 cross-section points are included in creator-anatomy.js. No full mesh, genital helpers, third-party textures, weights or program code are distributed. No online fetch at runtime.
+- The original CC0 data may be reused, modified, redistributed and included in generated models. This does not grant rights to unrelated project-original assets or third-party files.
+
+## Scope and limits
+
+This is not a full MakeHuman rig or a continuous full-body skin. The torso is a connected ring mesh resampled from the actual CC0 anatomy, stylized and adapted to the existing T-pose bone hierarchy; shoulder transition, limbs and hands remain original procedural geometry. The new hands have all 30 VRM finger joints. Motion of individual digits, clothing fit, seated penetration, visual quality and device performance require separate evaluation. Existing body mode remains selectable; no storage key migration or new dependencies. SiroinoSotai is a candidate for a full-body asset; download requires BOOTH login, so it is not included.

@@ -63,6 +63,18 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
       return [x+w*s,y,z+d*c]
     })
   }
+  function rings(bone,color,rows){
+    const n=rows[0].length
+    if(rows.some(row=>row.length!==n))throw Error('Inconsistent anatomy rings')
+    const rgb=typeof color==='function'?color:new Color(color)
+    const first=p.length/3
+    for(let j=0;j<rows.length;j++)for(let i=0;i<n;i++){
+      point(rows[j][i],bone,rgb)
+      if(j===rows.length-1)continue
+      const k=first+j*n+i,l=first+j*n+(i+1)%n
+      index.push(k,l,k+n,l,l+n,k+n)
+    }
+  }
   function stroke(bone,color,points,radii,n=8,segments=0,ratio=1){
     const knots=points.map(vec)
     const count=segments||Math.max(5,points.length*2)
@@ -99,7 +111,7 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
     g.morphAttributes.position=changes.map(a=>new BufferAttribute(new Float32Array(a),3))
     return {name,targets,weights,geometry:g}
   }
-  return {ball,loft,stroke,finish,map:fn=>{coordinates=fn},morph:fn=>{change=fn}}
+  return {ball,loft,rings,stroke,finish,map:fn=>{coordinates=fn},morph:fn=>{change=fn}}
 }
 
 export function faceParts(surface,head,d,radius){

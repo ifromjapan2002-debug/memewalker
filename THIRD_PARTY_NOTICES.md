@@ -806,3 +806,7 @@ negated the permissions granted in the license. In the spirit of
 permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
 ```
+
+## MakeHuman core anatomy (CC0 1.0)
+
+The optional modern body profile contains 9×32 resampled torso cross-section points derived from the MakeHuman core `base.obj` (not the AGPL program). Original source and provenance: [CreatorAnatomy.md](docs/CreatorAnatomy.md). The upstream asset is CC0 1.0 Universal; no new restrictions are asserted over the upstream CC0 data.

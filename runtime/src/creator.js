@@ -9,7 +9,7 @@ const groups={
   face:['顔',['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']],
   color:['肌・瞳',['skin','iris','makeup']],
   hair:['髪',['fringe','sides','back','hair']],
-  figure:['体型',['height','heads','shoulders','arms','legs','build']],
+  figure:['体型',['bodyProfile','height','heads','shoulders','arms','legs','build']],
   outfit:['服装',['jacket','shoes','ornament','jacketColor','trim']],
   records:['保存',[]]
 }
@@ -17,7 +17,7 @@ const names={
   width:'輪郭の幅',jaw:'あごの幅',eyeSize:'目の大きさ',eyeSpace:'目の間隔',angle:'目尻の角度',
   nose:'鼻の大きさ',lips:'口の幅',brows:'眉の高さ',ears:'耳の大きさ',
   skin:'肌の色',iris:'瞳の色',makeup:'メイク',fringe:'前髪',sides:'横髪',back:'後ろ髪',hair:'髪色',
-  height:'身長',heads:'頭身',shoulders:'肩幅',arms:'腕の長さ',legs:'脚の長さ',build:'体格',
+  bodyProfile:'人体の造形',height:'身長',heads:'頭身',shoulders:'肩幅',arms:'腕の長さ',legs:'脚の長さ',build:'体格',
   jacket:'衣装',shoes:'靴',ornament:'アクセサリー',jacketColor:'衣装の色',trim:'差し色'
 }
 const controls=`

@@ -74,6 +74,7 @@ try{
   await click('tab-figure')
   await change('edit-height','176')
   await change('edit-build','118')
+  await click('bodyProfile-1')
   await shot('body')
   await click('tab-outfit')
   await click('shoes-0')
