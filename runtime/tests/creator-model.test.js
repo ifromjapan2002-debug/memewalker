@@ -5,6 +5,7 @@ import {loadModel} from '../src/assets.js'
 import {createDriver} from '../src/motion.js'
 import {avatarBytes,avatarFile,features,expressions} from '../src/creator-model.js'
 import {connectedWardrobe} from '../src/creator-connected.js'
+import {bodyLayers,pleatedSkort} from '../src/creator-layers.js'
 import {fittedTorso,adultTorso} from '../src/creator-anatomy.js'
 import {bounds,defaults,presets,settings} from '../src/creator-parts.js'
 import {vmd,vrma} from './assets-fixtures.js'
@@ -266,4 +267,53 @@ test('tailored projected panels keep the adult surface within the 16-bit vertex 
   for(const m of gltf.meshes)for(const p of m.primitives){
     assert.ok(gltf.accessors[p.attributes.POSITION].count<65536)
   }
+})
+
+test('independent heroine surfaces and MToon round trip with face expressions',async()=>{
+  const d=presets[5][1],bytes=avatarBytes(d),size=new DataView(bytes.buffer).getUint32(12,true)
+  const json=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+size)))
+  assert.ok(json.extensionsUsed.includes('VRMC_materials_mtoon'))
+  const names=['Body','Jacket','Bottom','Socks','Skort','Hair','Face','Wardrobe']
+  for(const name of names)assert.ok(json.nodes.some(n=>n.name===name))
+  for(const name of ['Body','Jacket','Bottom','Socks','Skort']){
+    const node=json.nodes.find(n=>n.name===name),p=json.meshes[node.mesh].primitives[0]
+    assert.equal(json.materials[p.material].extensions.VRMC_materials_mtoon.specVersion,'1.0')
+    assert.equal(p.attributes.COLOR_0,undefined)
+  }
+  const actor=await loadModel(avatarFile(d))
+  try{
+    const driver=createDriver(actor)
+    assert.equal(driver.arms,2);assert.equal(driver.legs,2)
+    for(const name of names)assert.ok(actor.root.getObjectByName(name))
+    assert.ok(actor.root.getObjectByName('Jacket').material.isMToonMaterial)
+    for(const action of ['idle','sit','dance','walk']){
+      for(let i=0;i<20;i++){driver.pose({action,time:i/30,dt:1/30,distance:i/30});actor.update(1/30,i/30,false,true,false)}
+      actor.root.updateMatrixWorld(true)
+      for(const name of ['Body','Jacket','Bottom','Socks','Skort','Hair']){
+        const m=actor.root.getObjectByName(name),g=m.geometry
+        assert.ok(g.attributes.position.count>0)
+        for(let i=0;i<g.attributes.position.count;i+=17)assert.ok(m.getVertexPosition(i,new Vector3()).toArray().every(Number.isFinite))
+      }
+    }
+    const face=actor.root.getObjectByName('Face')
+    assert.ok(face.morphTargetDictionary.blink>=0)
+    await actor.setMotion(new File([vrma()],'sample.vrma'))
+    actor.update(.016,.5,false,true,true)
+    near(actor.duration,1)
+  }finally{actor.dispose()}
+})
+test('skort shell has closed seams and independently weighted shorts',()=>{
+  const rows=adultTorso(.46,.82,1,1,false,defaults)
+  const h=.487,knee=.26
+  const limbs=[-1,1].map((sign,i)=>({sign,arm:3+i*4,lower:4+i*4,leg:5+i*4,shin:6+i*4,elbow:.25,wrist:.39,x:.05,knee,ankle:.05}))
+  const style={...defaults,bottom:1},surface=connectedWardrobe(rows,{hip:0,spine:1,chest:2,limbs},{h,y:.82,a:.1,build:1,width:1},style)
+  const fit=bodyLayers(surface,h,knee,style),skirt=pleatedSkort(rows,h,0,limbs,style)
+  assert.equal(fit.body.triangles.length,surface.triangles.length)
+  assert.ok(fit.shorts.triangles.length>0&&fit.socks.triangles.length>0)
+  assert.ok(fit.shorts.vertices.every(v=>v.p[1]>=h-.111-1e-7))
+  const edges=new Map()
+  for(const f of skirt.triangles)for(let i=0;i<3;i++){const a=f[i],b=f[(i+1)%3],key=[Math.min(a,b),Math.max(a,b)].join(':');edges.set(key,(edges.get(key)||0)+1)}
+  assert.ok([...edges.values()].every(n=>n===2))
+  assert.ok(skirt.vertices.some(v=>v.bone[1]===limbs[0].leg&&v.bone[2]>.5))
+  assert.ok(skirt.vertices.some(v=>v.bone[1]===limbs[1].leg&&v.bone[2]>.5))
 })

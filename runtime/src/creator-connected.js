@@ -5,7 +5,7 @@ export function connectedWardrobe(rows,rig,dims,style){
   const clamp=t=>Math.max(0,Math.min(1,t))
   const smooth=t=>{t=clamp(t);return t*t*(3-2*t)}
   const blend=(a,b,t)=>[a,b,smooth(t)]
-  const add=(p,bone,color)=>{vertices.push({p,bone,color});return vertices.length-1}
+  const add=(p,bone,color,region='torso')=>{vertices.push({p,bone,color,region});return vertices.length-1}
   const quad=(a,b,c,d)=>triangles.push([a,b,c],[b,d,c])
   const coat=style.jacketColor,navy='#272845'
   const j0=rows.length-5,j1=rows.length-3
@@ -56,7 +56,7 @@ export function connectedWardrobe(rows,rig,dims,style){
         const theta=unwrapped[i]+(even-unwrapped[i])*relax
         const p=axis==='x'?[cx,cy+ra*Math.cos(theta),cz+rb*Math.sin(theta)]:
           [cx+ra*Math.cos(theta),cy,cz+rb*Math.sin(theta)]
-        return add(p,weight(p),color)
+        return add(p,weight(p),color,axis==='x'?'arm':'leg')
       })
       stitch(previous,next);previous=next;section++
     }
@@ -91,7 +91,7 @@ export function connectedWardrobe(rows,rig,dims,style){
   const bottom=rings[0],front=vertices[bottom[0]].p,back=vertices[bottom[16]].p,bridge=[]
   for(let i=1;i<8;i++){
     const t=i/8
-    bridge.push(add([0,front[1]-.030*Math.sin(Math.PI*t),front[2]+(back[2]-front[2])*t],hip,navy))
+    bridge.push(add([0,front[1]-.030*Math.sin(Math.PI*t),front[2]+(back[2]-front[2])*t],hip,navy,'leg'))
   }
   for(const l of limbs){
     const {sign,x,knee,ankle,leg,shin}=l

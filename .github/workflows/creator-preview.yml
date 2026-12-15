@@ -48,6 +48,11 @@ jobs:
             await field('preset-4').evaluate(e=>e.click())
             await ready()
             await field('full').evaluate(e=>e.click())
+            const baseline=await field('portrait').screenshot({path:'../creator-preview/baseline.jpg',type:'jpeg',quality:75})
+            console.log('PREVIEW_BASELINE_JPEG:'+baseline.toString('base64'))
+            await field('preset-5').evaluate(e=>e.click())
+            await ready()
+            await field('full').evaluate(e=>e.click())
             const canvas=field('portrait')
             const box=await canvas.boundingBox()
             const turn=async()=>{

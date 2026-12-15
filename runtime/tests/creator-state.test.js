@@ -71,3 +71,9 @@ test('new adult shape sliders default safely for older records',()=>{
   assert.equal(settings({waistFit:0}).waistFit,85)
   assert.equal(settings({shoes:3}).shoes,3)
 })
+
+test('independent body and skort are opt-in without migrating old records',()=>{
+  assert.equal(settings({bodyProfile:2}).bodyProfile,2)
+  assert.equal(settings({bodyProfile:2}).bottom,0)
+  assert.equal(settings({bodyProfile:3,bottom:1}).bottom,1)
+})

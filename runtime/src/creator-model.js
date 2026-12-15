@@ -3,6 +3,8 @@ import {meshBuilder,faceParts,shade,mix} from './creator-mesh.js'
 import {encodeModel} from './creator-glb.js'
 import {fittedTorso,adultTorso} from './creator-anatomy.js'
 import {connectedWardrobe} from './creator-connected.js'
+import {bodyLayers,pleatedSkort} from './creator-layers.js'
+import {Color} from 'three'
 
 export const features=['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']
 export const expressions=['blink','happy','aa','angry','sad','surprised']
@@ -52,12 +54,13 @@ function hairstyle(g,head,local,r,s,d){
   // of the cap without placing flat sheets over the face. Each lock shares
   // the normal humanoid skin and has its own short spring chain.
   if(d.back===3){
-    for(let k=-2;k<=2;k++){
-      const t=k/2, a=Math.abs(t), length=3.32-.28*a
+    const layered=d.bodyProfile===3, count=layered?4:2
+    for(let k=-count;k<=count;k++){
+      const t=k/count, a=Math.abs(t), length=(layered?4.25:3.32)-.28*a+(layered?.12*Math.cos(k*2):0)
       const path=[[t*.37,.49,-.63],[t*.67,.05,-.92],
-        [t*.78,-.72,-1.04],[t*.91,-1.72,-1.15],
-        [t*1.01,-2.65,-1.27],[t*.91+.045,-length,-1.19]]
-      const [root,mid]=r.spring('longBack'+(k+2)+'_',head,
+        [t*.78,-.72,-1.04],[t*.91,-1.72,layered?-1.00:-1.15],
+        [t*1.01,layered?-3.24:-2.65,layered?-.95:-1.27],[t*.91+.045,-length,layered?-.87:-1.19]]
+      const [root,mid]=r.spring('longBack'+(k+count)+'_',head,
         [path[2],path[3],path[5]].map(local),s*.10,1.08)
       const weight=([,y])=>y>-.72
         ?[head,root,clamp((.05-y)/.77)]
@@ -65,7 +68,7 @@ function hairstyle(g,head,local,r,s,d){
       // Shade the actual curved surface rather than attaching highlight strips.
       const tone=([x,y,z])=>mix(shade(base,.72+.07*(k%2===0?1:0)),base,
         clamp(.42+.32*Math.sin((x-t*.85)*8)+.19*Math.cos(y*1.4)+.12*(z+1)))
-      stroke(weight,tone,path,[.11,.24,.29,.29,.21,.004],16,26,.78)
+      stroke(weight,tone,path,layered?[.085,.17,.18,.16,.11,.003]:[.11,.24,.29,.29,.21,.004],16,30,layered?.62:.78)
     }
   }
   // Tapered curved locks and thin highlights. The three fringe patterns are
@@ -78,7 +81,7 @@ function hairstyle(g,head,local,r,s,d){
     const depth=y=>Math.sqrt(Math.max(.04,1-x*x-y*y))
     const path=[[x*.29+f*.48,.985,.26],[x*.69+f*.57,.779,.524-.16*t*t],
       [x*.88+f*.31,.547,depth(.55)*.83+.114],[x,bottom+.11,depth(bottom+.11)*.98],[x-f*.4,bottom,depth(bottom)*.971]]
-    stroke(head,k%2===0?base:shade(base,.92),path,[.114,.18,.17,.116,.005],13,16,.78)
+    stroke(head,k%2===0?base:shade(base,.92),path,d.bodyProfile===3?[.10,.15,.145,.09,.003]:[.114,.18,.17,.116,.005],16,20,d.bodyProfile===3?.65:.78)
     stroke(head,light,[1,2,3].map(i=>{
       const [a,b,c]=path[i];return [a-.034,b+.027,c+[0,.111,.135,.081][i]]
     }),[.003,.021,.002],6,9)
@@ -141,9 +144,10 @@ function hairstyle(g,head,local,r,s,d){
   g.map(p=>p)
 }
 
-function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
+function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
   const {ball,loft,stroke,rings}=g
-  const modern=d.bodyProfile>=1, connected=d.bodyProfile===2
+  const modern=d.bodyProfile>=1, connected=d.bodyProfile>=2, separate=d.bodyProfile===3
+  const flesh=separate?layer.body:g
   const limbs=[]
   const b=d.build*.01,build=.5+b*.5,width=d.shoulders*.01
   const a=.103*width*build,w=.097*build,u=.094*width*build
@@ -165,7 +169,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
   }
   if(connected){
     const chin=headY-.38*(headY-y)/1.22
-    loft(neck,d.skin,[[y+.021,.028,.027],[y+.035,.024,.025],[Math.max(y+.038,chin),.025,.026],[headY,.029,.029]],28)
+    flesh.loft(neck,d.skin,[[y+.021,.028,.027],[y+.035,.024,.025],[Math.max(y+.038,chin),.025,.026],[headY,.029,.029]],28)
   }else if(modern)loft(neck,d.skin,[[y+.016,.031,.031],[y+.036,.027,.029],[headY-.005,.027,.029],[headY,.032,.031]],24)
   else stroke(neck,d.skin,[[0,y+.007,0],[0,headY,0]],.033,18)
   if(!connected){
@@ -237,7 +241,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
       // use the VRM 1.0 standard, with distinct distal joints.
       const skinTone=d.skin,hs=connected?.84:1
       const hp=(x,v=y,z=0)=>p(wrist+(x-wrist)*hs,y+(v-y)*hs,z*hs)
-      stroke(hand,skinTone,[hp(wrist-.006),hp(wrist+.009),hp(wrist+.029),hp(wrist+.048)],
+      flesh.stroke(hand,skinTone,[hp(wrist-.006),hp(wrist+.009),hp(wrist+.029),hp(wrist+.048)],
         [.018,.021,.025,.020].map(r=>r*hs),20,16,1.38)
       const names=['Index','Middle','Ring','Little'],lens=[.040,.046,.042,.033]
       for(let i=0;i<4;i++){
@@ -249,11 +253,11 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
           const t=((Math.abs(x)-wrist)/hs-.043)/len
           return t<.43?[a,b,clamp((t-.26)/.17)]:[b,c,clamp((t-.58)/.18)]
         }
-        stroke(bind,skinTone,q,[.008,.0074,.0064,.002].map(r=>r*hs),12,18,.85)
+        flesh.stroke(bind,skinTone,q,[.008,.0074,.0064,.002].map(r=>r*hs),12,18,.85)
       }
       const q=[hp(wrist+.012,y-.004,.019),hp(wrist+.024,y-.009,.031),hp(wrist+.038,y-.015,.039),hp(wrist+.052,y-.019,.04)]
       const t0=joint('ThumbMetacarpal',hand,q[0]),t1=joint('ThumbProximal',t0,q[1]),t2=joint('ThumbDistal',t1,q[2])
-      stroke(([x])=>{const u=(Math.abs(x)-wrist)/hs;return u<.030?[t0,t1,clamp((u-.018)/.012)]:[t1,t2,clamp((u-.030)/.010)]},skinTone,q,[.012,.010,.008,.003].map(r=>r*hs),12,18,.86)
+      flesh.stroke(([x])=>{const u=(Math.abs(x)-wrist)/hs;return u<.030?[t0,t1,clamp((u-.018)/.012)]:[t1,t2,clamp((u-.030)/.010)]},skinTone,q,[.012,.010,.008,.003].map(r=>r*hs),12,18,.86)
     }else{
       sleeve(wrist-.035,wrist+.002,[.033,.029,.025],dark,lower)
       sleeve(wrist-.016,wrist-.009,.03,trim,lower)
@@ -299,7 +303,11 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
     // Start at the actual hip contour, not the tiny legacy closing cap.
     const rows=adultTorso(h-.027,y,build,width,puff,d)
     const surface=connectedWardrobe(rows,{hip,spine,chest,limbs},{h,y,a,build,width},d)
-    g.indexed(surface.vertices,surface.triangles)
+    if(separate){
+      const fit=bodyLayers(surface,h,limbs[0].knee,d)
+      for(const key of ['body','jacket','shorts','socks'])if(fit[key])layer[key].indexed(fit[key].vertices,fit[key].triangles)
+      if(d.bottom===1){const skirt=pleatedSkort(rows,h,hip,limbs,d);layer.skirt.indexed(skirt.vertices,skirt.triangles)}
+    }else g.indexed(surface.vertices,surface.triangles)
     // Project the garment trim onto the actual ring surface and reuse its
     // skin weights. No fixed-depth decorations floating above the chest.
     const frontZ=(row,x)=>{
@@ -365,7 +373,7 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY){
 
 export function avatarBytes(input){
   const d=settings(input), scale=d.height/100, r=rig(scale)
-  const size=.46/d.heads, center=1-1.13*size, shoulder=center-(d.bodyProfile===2?1.84:1.465)*size, h=.00451*d.legs
+  const size=.46/d.heads, center=1-1.13*size, shoulder=center-(d.bodyProfile>=2?1.84:1.465)*size, h=.00451*d.legs
   const local=([x,y,z])=>[x*size,y*size+center,z*size]
   const hip=r.joint('hips',null,[0,h,0])
   const spine=r.joint('spine',hip,[0,h+(shoulder-h)*.34,0])
@@ -375,14 +383,23 @@ export function avatarBytes(input){
   r.sphere(head,local([0,0,0]),size*.806)
   r.sphere(chest,[0,shoulder-.044,0],.071)
   const body=meshBuilder('Wardrobe',scale)
-  outfit(body,r,d,neck,hip,spine,chest,h,shoulder,center-.62*size)
-  hairstyle(body,head,local,r,size,d)
+  const separate=d.bodyProfile===3
+  const layer=separate?Object.fromEntries(Object.entries({body:'Body',jacket:'Jacket',shorts:'Bottom',socks:'Socks',skirt:'Skort',hair:'Hair'}).map(([k,v])=>[k,meshBuilder(v,scale)])):null
+  outfit(body,r,d,neck,hip,spine,chest,h,shoulder,center-.62*size,layer)
+  hairstyle(separate?layer.hair:body,head,local,r,size,d)
   const face=meshBuilder('Face',scale,[...features,...expressions],
     [...features.map(k=>d[k]/100),...expressions.map(()=>0)])
   face.faceMap=local
   face.map(local)
   faceParts(face,head,d,size)
-  return encodeModel({...r,scale,surfaces:[body.finish(),face.finish()],expressions})
+  const surfaces=[body.finish(),face.finish()]
+  if(separate){
+    const tone=(surface,color,shadeFactor,shift)=>({...surface,toon:{base:new Color(color).toArray(),shade:shadeFactor,shift}})
+    surfaces.push(tone(layer.body.finish(),d.skin,.76,-.12),tone(layer.jacket.finish(),d.jacketColor,.62,-.08),
+      tone(layer.shorts.finish(),navy,.60,-.08),layer.hair.finish())
+    if(d.bottom===1)surfaces.push(tone(layer.socks.finish(),navy,.61,-.08),tone(layer.skirt.finish(),d.jacketColor,.62,-.08))
+  }
+  return encodeModel({...r,scale,surfaces,expressions})
 }
 
 export function avatarFile(input){

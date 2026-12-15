@@ -1,11 +1,12 @@
 // Original temporary modular avatar. All lengths are fractions of standing
 // height until serialization. Part numbers are append-only per category.
 export const parts = {
-  bodyProfile:['従来','自然な人体','一体型'],
+  bodyProfile:['従来','自然な人体','一体型','独立素体'],
   fringe:['流し','ラウンド','センター'],
   sides:['ショート','揺れる束','三つ編み'],
   back:['ボブ','ツインテール','お団子','ロング'],
   jacket:['パーカー','ブルゾン','セーラー','テーラード'],
+  bottom:['パンツ','プリーツ・スカパン'],
   shoes:['スニーカー','ブーツ','ハイカット','ローファー'],
   ornament:['なし','星のピン','丸めがね','ヘッドホン'],
   makeup:['なし','チーク','そばかす','リップ']
@@ -29,7 +30,7 @@ export const defaults = {
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
   skin:colors.skin[0],hair:colors.hair[0],iris:colors.iris[0],jacketColor:colors.jacketColor[0],trim:colors.trim[0],
-  bodyProfile:0,fringe:0,sides:1,back:0,jacket:0,shoes:0,ornament:1,makeup:1
+  bodyProfile:0,fringe:0,sides:1,back:0,jacket:0,bottom:0,shoes:0,ornament:1,makeup:1
 }
 export const presets = [
   ['ミント',defaults],
@@ -40,7 +41,9 @@ export const presets = [
   ['成人・ロングヘア',{...defaults,bodyProfile:1,height:160,heads:6.5,legs:109,shoulders:100,build:96,
     hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1}],
   ['成人・一体型',{...defaults,bodyProfile:2,jacket:3,shoes:3,height:160,heads:6.5,legs:104,shoulders:93,arms:94,build:96,chestFit:102,waistFit:95,hipFit:105,
-    hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1}]
+    hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1}],
+  ['ヒロイン・試作',{...defaults,bodyProfile:3,jacket:3,bottom:1,shoes:3,height:160,heads:6.6,legs:104,shoulders:93,arms:94,build:96,chestFit:102,waistFit:95,hipFit:105,
+    hair:'#e6b66c',iris:'#487b53',jacketColor:'#29354f',trim:'#a42f47',back:3,sides:1,ornament:0,makeup:1,jaw:-24,eyeSize:-9}]
 ]
 export function settings(raw={}) {
   const out={...defaults}

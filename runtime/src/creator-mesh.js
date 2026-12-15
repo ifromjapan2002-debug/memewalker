@@ -134,6 +134,11 @@ export function faceParts(surface,head,d,radius){
     [.17,.869,.865,-.01],[.37,.844,.83,-.02],[.57,.773,.734,-.025],
     [.753,.628,.598,-.016],[.896,.421,.4,0],[.962,.19,.18,0],[.99,.001,.001,0]
   ]
+  if(d.bodyProfile===3)for(const row of profile){
+    // Slightly narrower lower cheek, retaining the same eye/face projection.
+    const f=Math.exp(-(((row[0]+.61)/.31)**2))
+    row[1]*=1-.065*f
+  }
   // Shape-preserving cubic interpolation avoids visible rings on the cheeks
   // and keeps the facial details on exactly the same underlying contour.
   const slopes=profile.map((row,i)=>[1,2,3].map(k=>{

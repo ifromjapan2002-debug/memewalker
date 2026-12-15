@@ -49,7 +49,18 @@ export function encodeModel({nodes,bones,humanBones,springs,colliders,surfaces,e
     if(position.count>=65536)throw Error('パーツの頂点数が上限を超えました')
     const attributes={POSITION:accessor(position.array,'VEC3',3,true),NORMAL:accessor(normal.array,'VEC3',3),
       COLOR_0:accessor(color.array,'VEC3',3),JOINTS_0:accessor(skinIndex.array,'VEC4',4),WEIGHTS_0:accessor(skinWeight.array,'VEC4',4)}
-    const part={attributes,material:0,indices:accessor(new Uint16Array(g.index.array),'SCALAR',1)}
+    let material=0
+    if(surface.toon){
+      const {base,shade,shift}=surface.toon
+      if(!json.extensionsUsed.includes('VRMC_materials_mtoon'))json.extensionsUsed.push('VRMC_materials_mtoon')
+      material=json.materials.length
+      json.materials.push({name:name+' MToon',pbrMetallicRoughness:{baseColorFactor:[...base,1],metallicFactor:0,roughnessFactor:1},
+        extensions:{VRMC_materials_mtoon:{specVersion:'1.0',shadeColorFactor:base.map(c=>c*shade),shadingShiftFactor:shift,shadingToonyFactor:.72,giEqualizationFactor:.82,outlineWidthMode:'none'}}})
+      // MToon ignores vertex colors by specification; omit the attribute
+      // so glTF fallback readers also do not multiply the color twice.
+      delete attributes.COLOR_0
+    }
+    const part={attributes,material,indices:accessor(new Uint16Array(g.index.array),'SCALAR',1)}
     const model={name,primitives:[part]}
     if(targets.length){
       model.weights=weights
