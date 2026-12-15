@@ -27,3 +27,32 @@ test('seating alongside and opposite chooses only a confirmed facing seat',()=>{
     assert.equal(chooseChair(actor,[{...target,manual:false}],mode,0,env),null)
   }
 })
+
+import {backSupport,facingRole} from '../src/social.js'
+import {createDemo,createDriver} from '../src/motion.js'
+import {Vector3} from 'three'
+test('backrest height and direction affect seated torso, pelvis and feet remain planted',()=>{
+  const p={x:0,z:0,yaw:Math.PI/2,height:1.65}
+  const b={x:-.15,z:0,w:.08,d:.9,h:1.1,kind:'wall',y:0,yaw:0}
+  const k=backSupport(p,.46,[b])
+  assert.ok(k>.7)
+  assert.equal(backSupport(p,.46,[{...b,x:.15}]),0)
+  assert.equal(backSupport(p,.46,[{...b,h:.49}]),0)
+  const a=createDemo(),d=createDriver(a),j=d.rig.joints
+  const sit=backrest=>d.pose({action:'sit',dt:1/60,time:1,seat:.28,backrest})
+  const at=id=>j[id].b.getWorldPosition(new Vector3())
+  sit(0)
+  const foot=at('rightFoot'),hips=at('hips'),spine=j.spine.b.quaternion.clone()
+  for(let i=0;i<45;i++)sit(k)
+  assert.ok(spine.angleTo(j.spine.b.quaternion)>.06)
+  assert.ok(at('rightFoot').distanceTo(foot)<1e-6&&at('hips').distanceTo(hips)<1e-6)
+  a.dispose()
+})
+test('viewer pointing selects a nearby role, never a distant or off-axis role',()=>{
+  const u={x:0,y:1.2,z:2}
+  const a={x:0,z:0,height:1.55,id:0}
+  const roles=[a,{...a,x:2,id:1},{...a,z:-4,id:2}]
+  assert.equal(facingRole(u,new Vector3(0,0,-1),roles),0)
+  assert.equal(facingRole(u,new Vector3(1,0,-1).normalize(),roles),1)
+  assert.equal(facingRole(u,new Vector3(0,0,1),roles),null)
+})

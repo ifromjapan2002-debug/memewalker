@@ -145,7 +145,7 @@ function strideLength(rig,run,human) {
   return Math.min(run?1.1:human?.66:.79,(run?2.45:human?1.42:1.74)*rig.length);
 }
 
-function procedural(rig,action,t,distance,seat,style=0,human=false) {
+function procedural(rig,action,t,distance,seat,style=0,human=false,support=0) {
   const pose = {shift:V(),turn:Q(),d:{}};
   const {hip,limbs,length:L,sitY,joints} = rig;
   const run = action==='run', walking = run || action==='walk';
@@ -191,10 +191,12 @@ function procedural(rig,action,t,distance,seat,style=0,human=false) {
     shift.y = (seat > 0 ? seat + .096*L : sitY)-hip.y;
     // Shift the upper torso over the pelvis without moving either contact.
     const weight = sin(.57*t+style);
-    lean = .057+.014*breath;
+    // Keep the rib cage forward of a close backrest and counter-rotate the
+    // head without moving the pelvis, knees or feet off their constraints.
+    lean = .057+.014*breath+.125*support;
     twist = .04*weight;
     tilt = -.023*weight;
-    head = -.025-.01*breath;
+    head = -.025-.01*breath-.095*support;
   } else if (squat) {
     shift.y = -.42*L;
     shift.z = -.26*L;
@@ -458,7 +460,7 @@ export function createDriver(actor) {
   const rig = bind(actor);
   const face = expressionLayer(actor,rig);
   const human = actor.kind!=='demo';
-  let last, previous, from, duration, elapsed, previousDistance, origin=0, start;
+  let last, previous, from, duration, elapsed, previousDistance, origin=0, start, support=0;
   return {
     rig,
     seatHeight:rig.seatHeight,
@@ -471,9 +473,10 @@ export function createDriver(actor) {
       face.reset();
       origin=0;
       previousDistance=undefined;
+      support=0;
       last = previous = from = null;
     },
-    pose({action='idle',time=0,distance=0,dt=0,ai,seat,style=0,gaze,expression}={}) {
+    pose({action='idle',time=0,distance=0,dt=0,ai,seat,style=0,gaze,expression,backrest=0}={}) {
       // MMD grants/physics modify bone state after our raw pose. Do not feed
       // their derived rotations back into the following frame.
       if (actor.mesh) actor.resetPose();
@@ -495,7 +498,8 @@ export function createDriver(actor) {
         last = action;
       }
       previousDistance=distance;
-      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance-origin,seat,style,human);
+      support+=((action==='sit'?clamp(backrest,0,1):0)-support)*(1-Math.exp(-Math.max(0,dt)*6));
+      const target = action==='ai' ? inferred(rig,ai,time) : procedural(rig,action,time,distance-origin,seat,style,human,support);
       face.update(target,gaze,action,Math.max(0,dt),style,expression);
       elapsed += Math.max(0,dt);
       if (elapsed>=duration) from=null;

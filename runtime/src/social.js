@@ -67,3 +67,40 @@ export function chooseChair(actor,chairs,side,index,env){
   }
   return candidates.sort((a,b)=>a.score-b.score)[0]||null
 }
+
+// Evaluate the back of a seated torso only. The seat itself is handled by
+// leg IK; tables affect reaching. This is a conservative rotated projection
+// of a nearby solid into the actor's lateral and forward axes.
+export function backSupport(actor,seat,boxes){
+  const {x,z,yaw,height:h}=actor
+  const c=Math.cos(yaw),s=Math.sin(yaw)
+  let weight=0
+  for(const b of boxes){
+    if(b.kind==='floor'||b.kind==='seat'||b.kind==='table')continue
+    const top=b.y+b.h
+    if(top<seat+.09*h||b.y>seat+.36*h)continue
+    const angle=(b.yaw||0)-yaw
+    const u=Math.abs(Math.cos(angle)),v=Math.abs(Math.sin(angle))
+    const lateral=(b.x-x)*c-(b.z-z)*s
+    const behind=(x-b.x)*s+(z-b.z)*c
+    if(behind<=0||Math.abs(lateral)>(b.w*u+b.d*v)/2+.11*h)continue
+    const gap=behind-(b.w*v+b.d*u)/2
+    if(gap<-.025*h)continue
+    weight=Math.max(weight,Math.min(1,(.18-gap/h)/.12,(top-seat)/(.28*h)))
+  }
+  return weight
+}
+
+// Phone pointing is a rough proxy for head direction in a seated viewer.
+// Never infer eye movements, consent or a contact gesture from this ray.
+export function facingRole(user,ray,actors){
+  let best=null,angle=.955
+  for(const a of actors){
+    const dx=a.x-user.x,dz=a.z-user.z,dy=(a.seat?a.seat+.31*a.height:.79*a.height)-user.y
+    const d=Math.hypot(dx,dy,dz)
+    if(d<.15||d>5)continue
+    const dot=(dx*ray.x+dy*ray.y+dz*ray.z)/d
+    if(dot>angle){angle=dot;best=a.id}
+  }
+  return best
+}

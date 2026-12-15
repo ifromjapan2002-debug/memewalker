@@ -11,7 +11,7 @@ import {createRoom,makeOccluder,makeGuides,inside} from './spatial.js'
 import {createAutonomy} from './autonomy.js'
 import {createClearance} from './clearance.js'
 import {createItems} from './items.js'
-import {actorAt,relativeSlot,formationStep} from './social.js'
+import {actorAt,relativeSlot,formationStep,backSupport,facingRole} from './social.js'
 import {furniture} from './furniture.js'
 import {openCreator} from './creator.js'
 import {livePose} from './selfie.js'
@@ -181,7 +181,13 @@ function syncItems(){
   }
 }
 function itemAction(op){
-  const target=role()
+  let target=role()
+  if(split&&tracking()&&cast.length>1){
+    const {user,actors}=context()
+    for(const a of actors)a.seat=cast[a.id].chair?.seat||latestPoses[a.id]?.seat
+    const chosen=facingRole(user,camera.getWorldDirection(new T.Vector3()),actors)
+    if(chosen!==null)target=chosen
+  }
   if(op!=='clear'&&!tracking())return notify('床に配置し、追跡が戻るのを待ってください')
   if(op!=='clear'){
     stopCompanion()
@@ -938,9 +944,11 @@ function update(dt){
     const look=pose?.gaze
     const goal=look?new T.Vector3(look.x,look.y,look.z).add(origin):lookAtUser?new T.Vector3(view[12],view[13],view[14]):null
     const gaze=goal&&valid&&['idle','kiss','pat','walk','sit','wave','clap','cheer'].includes(current)?a.root.worldToLocal(goal):null
+    const contact=pose?.seat||a.chair?.seat||seat||floorOffset
+    const backrest=current==='sit'?backSupport(actorAt(a,i,config),contact||height*a.driver.seatHeight,env.boxes):0
     if(!external)a.driver.pose({action:current,time:liveMotion?.time??pose?.time??(current==='idle'?time+i*.83:time),
       dt,distance:pose?.distance??travel,ai:liveMotion?.ai||ai,style,gaze,
-      expression:liveMotion?.expression||pose?.expression,seat:(pose?.seat||a.chair?.seat||seat||floorOffset)/height})
+      expression:liveMotion?.expression||pose?.expression,seat:contact/height,backrest})
     return {current,external}
   })
   renderedActions=states.map(s=>s.current)
