@@ -45,7 +45,7 @@ function hairstyle(g,head,local,r,s,d,chest){
   const base=d.hair,shadow=shade(base,.65),light=mix(base,'#b5ccf7',.12)
   const bob=d.back===0
   // The cap is open in front so the eyes remain visible over all head widths.
-  loft(head,([x,y])=>mix(shadow,base,clamp(y+1.19)),[
+  if(!(d.back===3&&d.bodyProfile===3))loft(head,([x,y])=>mix(shadow,base,clamp(y+1.19)),[
     [bob?-1.12:-.83,.01,.01,-.46],[bob?-1.05:-.75,bob?.8:.53,.38,-.44],
     [bob?-.87:-.62,bob?.975:.78,.57,-.39],[-.37,1,.8,-.316],
     [.05,1.005,.971,-.199],[.37,.973,.938,-.117],[.62,.858,.853,-.089],
@@ -363,6 +363,15 @@ function outfit(g,r,d,neck,hip,spine,chest,h,y,headY,layer){
       panel([[y-.043,-.032,-.029],[y-.034,-.031,-.008],[y-.021,-.031,-.008],[y-.015,-.032,-.030]],d.trim,.006)
       panel([[y-.043,.029,.032],[y-.034,.008,.031],[y-.021,.008,.031],[y-.015,.030,.032]],d.trim,.006)
       ball(surface.weightAt(center),d.trim,center,[.008,.008,.004],16,10)
+      if(separate){
+        // Raised lapel edges and welt pockets follow the torso surface.
+        for(const sign of [-1,1]){
+          const edgePath=[[.023,top],[.050,mid],[.035,y-.064],[.004,bottom]].map(([x,v])=>project(sign*x,v,.006))
+          stroke(surface.weightAt,shade(coat,1.28),edgePath,.0018,8,24)
+          const pocket=[[.041,y-.141],[.068,y-.135],[.071,y-.137]].map(([x,v])=>project(sign*x,v,.0037))
+          stroke(surface.weightAt,shade(coat,1.22),pocket,.0022,8,18)
+        }
+      }
       for(const v of [y-.135,y-.17]){
         const p=project(0,v,.003)
         ball(surface.weightAt(p),d.trim,p,[.0034,.0034,.002],10,6)

@@ -179,9 +179,17 @@ export function faceParts(surface,head,d,radius){
   // hemisphere receives this displacement; the rear skull stays unchanged.
   const nose=(x,y)=>(refined?.103:.093)*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
     +(refined?.035:.027)*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
+  // Sculpt continuous orbital hollows, cheekbones, lip cushion and
+  // chin transition into the same face surface used to place the eyes.
+  const relief=(x,y)=>refined?(
+    -.047*Math.exp(-(((Math.abs(x)-.38)/.22)**2)-(((y+.11)/.14)**2))
+    +.030*Math.exp(-(((Math.abs(x)-.52)/.20)**2)-(((y+.35)/.15)**2))
+    +.033*Math.exp(-((x/.18)**2)-(((y+.53)/.080)**2))
+    -.022*Math.exp(-((x/.20)**2)-(((y+.69)/.075)**2))
+    +.028*Math.exp(-((x/.22)**2)-(((y+.83)/.13)**2))):0
   const front=(x,y)=>{
     const [,w,d,z]=rowAt(y)
-    return z+d*Math.sqrt(Math.max(0,1-(x/w)**2))+nose(x,y)
+    return z+d*Math.sqrt(Math.max(0,1-(x/w)**2))+nose(x,y)+relief(x,y)
   }
   const contour=([x,y,z])=>{
     const jaw=step(-.31,-.97,y)
@@ -193,7 +201,7 @@ export function faceParts(surface,head,d,radius){
     const [, ,depth,centerZ]=rowAt(y)
     return step(0,.6,(z-centerZ)/Math.max(.001,depth))*nose(x,y)
   }
-  surface.map(p=>transformHead([p[0],p[1],p[2]+noseWeight(p)]))
+  surface.map(p=>transformHead([p[0],p[1],p[2]+noseWeight(p)+step(0,.55,(p[2]-rowAt(p[1])[3])/Math.max(.001,rowAt(p[1])[2]))*relief(p[0],p[1])]))
   morph(p=>({...contour(p),nose:{world:[0,0,noseWeight(p)*radius*.55]}}))
   loft(head,([x,y,z])=>mix(skin,'#b34949',(refined?(d.makeup===1?.18:.055):.11)*Math.exp(-((Math.abs(x)-.52)**2+(y+.35)**2)/.03)*(refined?step(.18,.65,z):1)),smoothProfile,88)
   surface.map(transformHead)
@@ -268,7 +276,7 @@ export function faceParts(surface,head,d,radius){
       }
       surface.indexed(vs,fs)
       ellipse(edge,.139,.150,.041)
-      ellipse(([x,y])=>mix(d.iris,'#102022',.78*step(cy-.10,cy+.12,y)),.123,.137,.049)
+      ellipse(([x,y])=>{const angle=Math.atan2(y-cy,x-cx),r=Math.hypot((x-cx)/.123,(y-cy)/.137);return mix(mix(d.iris,'#102022',.77*step(cy-.10,cy+.12,y)), '#d8e9a7',.27*(1-step(.65,1,r))*Math.max(0,Math.cos(angle*23))*(1-step(cy-.035,cy+.07,y)))},.123,.137,.049)
       ellipse('#172026',.061,.089,.059,.018)
       ellipse('#fffef7',.031,.037,.074,.071,-.047)
       ellipse('#f4fff1',.013,.014,.073,-.060,.054)

@@ -55,7 +55,7 @@ export function encodeModel({nodes,bones,humanBones,springs,colliders,surfaces,e
       if(!json.extensionsUsed.includes('VRMC_materials_mtoon'))json.extensionsUsed.push('VRMC_materials_mtoon')
       material=json.materials.length
       json.materials.push({name:name+' MToon',pbrMetallicRoughness:{baseColorFactor:[...base,1],metallicFactor:0,roughnessFactor:1},
-        extensions:{VRMC_materials_mtoon:{specVersion:'1.0',shadeColorFactor:base.map(c=>c*shade),shadingShiftFactor:shift,shadingToonyFactor:.52,giEqualizationFactor:.12,parametricRimColorFactor:base.map(c=>c*.20),parametricRimFresnelPowerFactor:3,parametricRimLiftFactor:.08,rimLightingMixFactor:.55,outlineWidthMode:'none'}}})
+        extensions:{VRMC_materials_mtoon:{specVersion:'1.0',shadeColorFactor:base.map(c=>c*shade),shadingShiftFactor:shift,shadingToonyFactor:.32,giEqualizationFactor:.12,parametricRimColorFactor:base.map(c=>c*.20),parametricRimFresnelPowerFactor:3,parametricRimLiftFactor:.08,rimLightingMixFactor:.55,outlineWidthMode:'none'}}})
       // MToon ignores vertex colors by specification; omit the attribute
       // so glTF fallback readers also do not multiply the color twice.
       delete attributes.COLOR_0

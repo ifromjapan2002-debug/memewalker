@@ -18,6 +18,12 @@ export function creatorClothFit(scene,vrm){
   const radius=.045*meta.scale*(.5+.5*meta.build)
   const kneeRadius=.032*meta.scale*(.5+.5*meta.build)
   const baseY=Math.max(...Array.from({length:pos.count},(_,i)=>rest[i*3+1]))
+  const neighbors=Array.from({length:pos.count},()=>new Set())
+  const indices=g.index?.array??[]
+  for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
+    const a=indices[i+j],b=indices[i+(j+1)%3];neighbors[a].add(b);neighbors[b].add(a)
+  }
+  const displacements=new Float32Array(rest.length),smoothOffsets=new Float32Array(rest.length)
   let changed=false
   return enabled=>{
     if(!enabled){
@@ -38,6 +44,15 @@ export function creatorClothFit(scene,vrm){
         .multiply(skirt.skeleton.boneInverses[i]).multiply(skirt.bindMatrix)
     }
     let corrected=0,before=0,after=0
+    displacements.fill(0)
+    const skinMatrix=i=>{
+      const e=blend.elements;e.fill(0)
+      for(let j=0;j<4;j++){
+        const w=weights.array[i*4+j],m=matrices[ids.array[i*4+j]]
+        if(!w||!m)continue
+        for(let k=0;k<16;k++)e[k]+=m.elements[k]*w
+      }
+    }
     const distance=(p,c)=>{
       const t=Math.max(0,Math.min(1,delta.subVectors(p,c.a).dot(c.axis)/Math.max(1e-9,c.axis.lengthSq())))
       nearest.copy(c.a).addScaledVector(c.axis,t)
@@ -47,12 +62,7 @@ export function creatorClothFit(scene,vrm){
     for(let i=0;i<pos.count;i++){
       v.fromArray(rest,i*3)
       if(baseY-v.y<.024*meta.scale){pos.setXYZ(i,v.x,v.y,v.z);continue}
-      const e=blend.elements;e.fill(0)
-      for(let j=0;j<4;j++){
-        const w=weights.array[i*4+j],m=matrices[ids.array[i*4+j]]
-        if(!w||!m)continue
-        for(let k=0;k<16;k++)e[k]+=m.elements[k]*w
-      }
+      skinMatrix(i)
       p.copy(v).applyMatrix4(blend)
       const penetration=Math.max(0,...capsules.map(c=>distance(p,c)))
       before=Math.max(before,penetration)
@@ -70,6 +80,31 @@ export function creatorClothFit(scene,vrm){
         after=Math.max(after,0,...capsules.map(c=>distance(p,c)))
         v.copy(p).applyMatrix4(inv.copy(blend).invert());corrected++
       }else after=Math.max(after,penetration)
+      for(let j=0;j<3;j++)displacements[i*3+j]=v.getComponent(j)-rest[i*3+j]
+    }
+    // Spread the deformation over adjacent vertices, then accept a smoothed
+    // candidate only when it does not worsen its capsule penetration.
+    for(let i=0;i<pos.count;i++)for(let j=0;j<3;j++){
+      let sum=0;for(const k of neighbors[i])sum+=displacements[k*3+j]
+      smoothOffsets[i*3+j]=.55*displacements[i*3+j]+.45*sum/Math.max(1,neighbors[i].size)
+    }
+    after=0
+    for(let i=0;i<pos.count;i++){
+      v.fromArray(rest,i*3)
+      if(baseY-v.y<.024*meta.scale){pos.setXYZ(i,v.x,v.y,v.z);continue}
+      skinMatrix(i)
+      p.fromArray(displacements,i*3).add(v).applyMatrix4(blend)
+      const depth=Math.max(0,...capsules.map(c=>distance(p,c)))
+      nearest.fromArray(smoothOffsets,i*3).add(v)
+      p.copy(nearest).applyMatrix4(blend)
+      const candidateDepth=Math.max(0,...capsules.map(c=>distance(p,c)))
+      if(candidateDepth<=depth+1e-7){
+        v.fromArray(smoothOffsets,i*3).add(axis.fromArray(rest,i*3))
+        after=Math.max(after,candidateDepth)
+      }else{
+        v.fromArray(displacements,i*3).add(axis.fromArray(rest,i*3))
+        after=Math.max(after,depth)
+      }
       pos.setXYZ(i,v.x,v.y,v.z)
     }
     if(corrected||changed){pos.needsUpdate=true;g.computeVertexNormals()}

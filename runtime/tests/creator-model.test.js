@@ -6,6 +6,8 @@ import {createDriver} from '../src/motion.js'
 import {avatarBytes,avatarFile,features,expressions} from '../src/creator-model.js'
 import {connectedWardrobe} from '../src/creator-connected.js'
 import {bodyLayers,pleatedSkort} from '../src/creator-layers.js'
+import {rearHair} from '../src/creator-hair.js'
+import {shade,mix} from '../src/creator-mesh.js'
 import {fittedTorso,adultTorso} from '../src/creator-anatomy.js'
 import {bounds,defaults,presets,settings} from '../src/creator-parts.js'
 import {vmd,vrma} from './assets-fixtures.js'
@@ -359,4 +361,20 @@ test('creator-only skirt correction stays bounded and reduces sampled capsule pe
     actor.update(.016,1,false,false,false)
     assert.deepEqual(skirt.geometry.attributes.position.array,base)
   }finally{actor.dispose()}
+})
+
+test('long hairstyle has one closed connected scalp-to-hem surface',()=>{
+  const {vertices,triangles}=rearHair(0,1,'#e6b66c',shade,mix)
+  const edges=new Map(),adj=vertices.map(()=>new Set())
+  for(const f of triangles)for(let i=0;i<3;i++){
+    const a=f[i],b=f[(i+1)%3],key=[Math.min(a,b),Math.max(a,b)].join(':')
+    const e=edges.get(key)||[0,0];e[0]++;e[1]+=a<b?1:-1;edges.set(key,e)
+    adj[a].add(b);adj[b].add(a)
+  }
+  for(const [n,d] of edges.values()){assert.equal(n,2);assert.equal(d,0)}
+  const seen=new Set([0]),stack=[0]
+  while(stack.length)for(const n of adj[stack.pop()])if(!seen.has(n)){seen.add(n);stack.push(n)}
+  assert.equal(seen.size,vertices.length)
+  assert.ok(vertices.every(v=>v.p.every(Number.isFinite)))
+  assert.ok(vertices.length<11000)
 })
