@@ -75,7 +75,7 @@ test('authored front, side and rear hair controls deform actual vertices and reb
     assert.deepEqual(b.skins,a.skins)
     assert.deepEqual(b.extensions.VRM.secondaryAnimation,a.extensions.VRM.secondaryAnimation)
     for(const m of a.meshes)for(const p of m.primitives)for(const id of [p.indices,p.attributes.TEXCOORD_0,p.attributes.JOINTS_0,p.attributes.WEIGHTS_0]){
-      if(id!==undefined)assert.deepEqual(bytesOf(b,bb,id),bytesOf(a,ab,id))
+      if(id!==undefined)assert.ok(Buffer.from(bytesOf(b,bb,id)).equals(Buffer.from(bytesOf(a,ab,id))))
     }
     for(const s of a.skins){
       const old=bytesOf(a,ab,s.inverseBindMatrices),next=bytesOf(b,bb,s.inverseBindMatrices)
@@ -84,7 +84,7 @@ test('authored front, side and rear hair controls deform actual vertices and reb
         if(changed.has(id)){
           assert.notEqual(nv.getFloat32(i*64+52,true),ov.getFloat32(i*64+52,true))
           for(let k=0;k<12;k++)assert.equal(nv.getFloat32(i*64+k*4,true),ov.getFloat32(i*64+k*4,true))
-        }else assert.deepEqual(old.subarray(i*64,i*64+64),next.subarray(i*64,i*64+64))
+        }else assert.ok(Buffer.from(old.subarray(i*64,i*64+64)).equals(Buffer.from(next.subarray(i*64,i*64+64))))
       })
     }
   }
