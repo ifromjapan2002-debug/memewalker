@@ -1,4 +1,5 @@
 import {test} from 'node:test'
+import {unzlibSync} from 'fflate'
 import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {loadModel} from '../src/assets.js'
@@ -11,6 +12,37 @@ import {shade,mix} from '../src/creator-mesh.js'
 import {fittedTorso,adultTorso} from '../src/creator-anatomy.js'
 import {bounds,defaults,presets,settings} from '../src/creator-parts.js'
 import {vmd,vrma} from './assets-fixtures.js'
+
+// Node has no DOM image decoder. Decode the actual self-contained RGB PNG
+// produced by the creator for structural/round-trip tests; Chromium still
+// uses the native browser image decoder in creator-preview.yml.
+function decodeRGB(bytes){
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+  assert.equal(view.getUint32(0),0x89504e47)
+  const width=view.getUint32(16),height=view.getUint32(20)
+  assert.equal(bytes[24],8);assert.equal(bytes[25],2)
+  const chunks=[];let n=0
+  for(let i=8;i+12<=bytes.length;){
+    const len=view.getUint32(i),type=new TextDecoder().decode(bytes.subarray(i+4,i+8))
+    if(type==='IDAT'){chunks.push(bytes.subarray(i+8,i+8+len));n+=len}
+    i+=len+12
+  }
+  const packed=new Uint8Array(n);let at=0
+  for(const c of chunks){packed.set(c,at);at+=c.length}
+  const raw=unzlibSync(packed),stride=1+width*3
+  assert.equal(raw.length,stride*height)
+  const data=new Uint8ClampedArray(width*height*4)
+  for(let y=0;y<height;y++){
+    assert.equal(raw[y*stride],0)
+    for(let x=0;x<width;x++){
+      const p=y*stride+1+x*3,q=(y*width+x)*4
+      data.set(raw.subarray(p,p+3),q);data[q+3]=255
+    }
+  }
+  return {width,height,data,close(){}}
+}
+globalThis.self??=globalThis
+globalThis.createImageBitmap??=async blob=>decodeRGB(new Uint8Array(await blob.arrayBuffer()))
 
 const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<tol,a+' vs '+b)
 const limit=i=>Object.fromEntries(Object.entries(bounds).map(([key,v])=>[key,v[i]]))
@@ -403,4 +435,34 @@ test('adult fringe is closed, consistently wound and nondegenerate for all prese
     hems.push(vertices[24*85+42].p[1])
   }
   assert.equal(new Set(hems).size,3)
+})
+
+test('adult face and hair export embedded RGB textures, UVs and MToon without changing legacy exports',async()=>{
+  const bytes=avatarBytes(presets[5][1]),size=new DataView(bytes.buffer).getUint32(12,true)
+  const doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+size)))
+  assert.equal(doc.images.length,2)
+  for(const name of ['Face','Hair']){
+    const node=doc.nodes.find(n=>n.name===name),p=doc.meshes[node.mesh].primitives[0],m=doc.materials[p.material]
+    assert.equal(p.attributes.COLOR_0,undefined)
+    assert.equal(doc.accessors[p.attributes.TEXCOORD_0].count,doc.accessors[p.attributes.POSITION].count)
+    const uv=doc.bufferViews[doc.accessors[p.attributes.TEXCOORD_0].bufferView]
+    const coords=new Float32Array(bytes.buffer,28+size+uv.byteOffset,uv.byteLength/4)
+    assert.ok(coords.every(x=>Number.isFinite(x)&&x>=0&&x<=1))
+    const tex=m.pbrMetallicRoughness.baseColorTexture.index
+    assert.equal(m.extensions.VRMC_materials_mtoon.shadeMultiplyTexture.index,tex)
+    const img=doc.images[doc.textures[tex].source],v=doc.bufferViews[img.bufferView]
+    assert.equal(img.mimeType,'image/png');assert.equal(img.uri,undefined)
+    const decoded=decodeRGB(bytes.subarray(28+size+v.byteOffset,28+size+v.byteOffset+v.byteLength))
+    assert.ok(decoded.width<=2048&&decoded.height<=2048)
+    assert.ok(new Set(decoded.data).size>30)
+  }
+  const actor=await loadModel(avatarFile(presets[5][1]))
+  try{
+    for(const name of ['Face','Hair']){
+      const m=actor.root.getObjectByName(name)
+      assert.ok(m.material.isMToonMaterial&&m.material.map)
+      assert.ok(m.geometry.attributes.uv)
+    }
+    assert.ok(actor.root.getObjectByName('Face').morphTargetDictionary.blink>=0)
+  }finally{actor.dispose()}
 })

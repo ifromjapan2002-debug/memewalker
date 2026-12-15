@@ -1,4 +1,5 @@
 import {BufferAttribute,BufferGeometry,Vector3,Color,CatmullRomCurve3} from 'three'
+import {bakeCreatorAtlas} from './creator-texture.js'
 const tau=Math.PI*2
 const vec=a=>new Vector3(...a)
 const step=(a,b,x)=>Math.min(1,Math.max(0,(x-a)/(b-a)))
@@ -7,12 +8,14 @@ export const mix=(a,b,t)=>new Color(a).lerp(new Color(b),t)
 
 // Lofted sections share vertices, including at the seam. Their winding is
 // constructed from a tangent and binormal in the part's own coordinates.
-export function meshBuilder(name,scale,targets=[],weights=[]) {
-  const p=[],index=[],colors=[],joints=[],influence=[]
+export function meshBuilder(name,scale,targets=[],weights=[],textured=false) {
+  const p=[],index=[],colors=[],joints=[],influence=[],rawPoints=[],charts=[]
+  const record=(first,from)=>{if(textured)charts.push({first,last:p.length/3,from,to:index.length})}
   const changes=targets.map(()=>[])
   let coordinates=([x,y,z])=>[x,y,z]
   let change=null
   function point(raw,bone,rgb){
+    if(textured)rawPoints.push(...raw)
     const result=coordinates(raw)
     for(let i=0;i<3;i++)p.push(result[i]*scale)
     const joint=typeof bone==='function'?bone(raw):bone
@@ -45,7 +48,7 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
   }
   function surface(bone,color,m,n,sample){
     const rgb=typeof color==='function'?color:new Color(color)
-    const first=p.length/3
+    const first=p.length/3,from=index.length
     for(let j=0;j<=m;j++){
       for(let i=0;i<n;i++){
         const a=i*tau/n
@@ -55,6 +58,7 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
         index.push(k,l,k+n,l,l+n,k+n)
       }
     }
+    record(first,from)
   }
   function ball(bone,color,[x,y,z],[rx,ry=rx,rz=rx],n=14,m=9){
     surface(bone,color,m,n,(j,s,c)=>{
@@ -72,25 +76,27 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
     })
   }
   function indexed(vertices,triangles){
-    const first=p.length/3
+    const first=p.length/3,from=index.length
     const palette=new Map()
     for(const v of vertices){
       if(!palette.has(v.color))palette.set(v.color,new Color(v.color))
       point(v.p,v.bone,palette.get(v.color))
     }
     for(const f of triangles)index.push(...f.map(i=>i+first))
+    record(first,from)
   }
   function rings(bone,color,rows){
     const n=rows[0].length
     if(rows.some(row=>row.length!==n))throw Error('Inconsistent anatomy rings')
     const rgb=typeof color==='function'?color:new Color(color)
-    const first=p.length/3
+    const first=p.length/3,from=index.length
     for(let j=0;j<rows.length;j++)for(let i=0;i<n;i++){
       point(rows[j][i],bone,rgb)
       if(j===rows.length-1)continue
       const k=first+j*n+i,l=first+j*n+(i+1)%n
       index.push(k,l,k+n,l,l+n,k+n)
     }
+    record(first,from)
   }
   function stroke(bone,color,points,radii,n=8,segments=0,ratio=1){
     const knots=points.map(vec)
@@ -126,7 +132,9 @@ export function meshBuilder(name,scale,targets=[],weights=[]) {
     for(let i=0;i<normals.count;i++)if(!normals.getX(i)&&!normals.getY(i)&&!normals.getZ(i))normals.setY(i,1)
     g.morphTargetsRelative=true
     g.morphAttributes.position=changes.map(a=>new BufferAttribute(new Float32Array(a),3))
-    return {name,targets,weights,geometry:g}
+    const texture=textured?bakeCreatorAtlas(rawPoints,colors,index,charts,name):null
+    if(texture)g.setAttribute('uv',new BufferAttribute(texture.uv,2))
+    return {name,targets,weights,geometry:g,...(texture?{texture}:{} )}
   }
   return {ball,loft,rings,indexed,stroke,finish,map:fn=>{coordinates=fn},morph:fn=>{change=fn}}
 }
@@ -146,8 +154,8 @@ export function faceParts(surface,head,d,radius){
   if(refined)for(const row of profile){
     // A softer tapered jaw and a less spherical muzzle in profile.
     const f=Math.exp(-(((row[0]+.65)/.32)**2))
-    row[1]*=1-.17*f
-    row[3]+=.062*Math.exp(-(((row[0]+.89)/.19)**2))
+    row[1]*=1-.12*f
+    row[3]+=.038*Math.exp(-(((row[0]+.89)/.19)**2))
     row[2]*=1-.050*Math.exp(-(((row[0]+.53)/.15)**2))
   }
   // Shape-preserving cubic interpolation avoids visible rings on the cheeks
@@ -177,16 +185,16 @@ export function faceParts(surface,head,d,radius){
     Array.from({length:4},(_,j)=>rowAt(a[0]+(profile[i+1][0]-a[0])*j/4)))
   // Integrate the nose bridge and tip into the face. Only the front
   // hemisphere receives this displacement; the rear skull stays unchanged.
-  const nose=(x,y)=>(refined?.103:.093)*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
-    +(refined?.035:.027)*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
+  const nose=(x,y)=>(refined?.119:.093)*Math.exp(-((x/.104)**2)-(((y+.335)/.115)**2))
+    +(refined?.043:.027)*Math.exp(-((x/.082)**2)-(((y+.19)/.19)**2))
   // Sculpt continuous orbital hollows, cheekbones, lip cushion and
   // chin transition into the same face surface used to place the eyes.
   const relief=(x,y)=>refined?(
-    -.047*Math.exp(-(((Math.abs(x)-.38)/.22)**2)-(((y+.11)/.14)**2))
-    +.030*Math.exp(-(((Math.abs(x)-.52)/.20)**2)-(((y+.35)/.15)**2))
+    -.027*Math.exp(-(((Math.abs(x)-.38)/.22)**2)-(((y+.11)/.14)**2))
+    +.021*Math.exp(-(((Math.abs(x)-.52)/.20)**2)-(((y+.35)/.15)**2))
     +.033*Math.exp(-((x/.18)**2)-(((y+.53)/.080)**2))
     -.022*Math.exp(-((x/.20)**2)-(((y+.69)/.075)**2))
-    +.028*Math.exp(-((x/.22)**2)-(((y+.83)/.13)**2))):0
+    +.018*Math.exp(-((x/.22)**2)-(((y+.83)/.13)**2))):0
   const front=(x,y)=>{
     const [,w,d,z]=rowAt(y)
     const depth=Math.sqrt(Math.max(0,1-(x/w)**2))

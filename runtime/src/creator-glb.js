@@ -21,11 +21,15 @@ export function encodeModel({nodes,bones,humanBones,springs,colliders,surfaces,e
   }
   const chunks=[]
   let offset=0
-  function accessor(data,type,width,range=false){
+  function bufferView(data){
     const view=json.bufferViews.length
     json.bufferViews.push({buffer:0,byteOffset:offset,byteLength:data.byteLength})
-    chunks.push([offset,new Uint8Array(data.buffer)])
+    chunks.push([offset,new Uint8Array(data.buffer,data.byteOffset,data.byteLength)])
     offset+=Math.ceil(data.byteLength/4)*4
+    return view
+  }
+  function accessor(data,type,width,range=false){
+    const view=bufferView(data)
     const record={bufferView:view,type,count:data.length/width,
       componentType:data instanceof Float32Array?5126:5123}
     if(range){
@@ -51,11 +55,20 @@ export function encodeModel({nodes,bones,humanBones,springs,colliders,surfaces,e
       COLOR_0:accessor(color.array,'VEC3',3),JOINTS_0:accessor(skinIndex.array,'VEC4',4),WEIGHTS_0:accessor(skinWeight.array,'VEC4',4)}
     let material=0
     if(surface.toon){
-      const {base,shade,shift}=surface.toon
+      const {base,shade,shift,shadeColor=base.map(c=>c*shade),toony=.32,gi=.12,rim=.20}=surface.toon
+      let textureInfo={}
+      if(surface.texture){
+        json.images??=[];json.textures??=[];json.samplers??=[{magFilter:9729,minFilter:9729,wrapS:33071,wrapT:33071}]
+        const source=json.images.length,index=json.textures.length
+        json.images.push({name:name+' baked color',mimeType:'image/png',bufferView:bufferView(surface.texture.png)})
+        json.textures.push({source,sampler:0})
+        attributes.TEXCOORD_0=accessor(g.attributes.uv.array,'VEC2',2)
+        textureInfo={index}
+      }
       if(!json.extensionsUsed.includes('VRMC_materials_mtoon'))json.extensionsUsed.push('VRMC_materials_mtoon')
       material=json.materials.length
-      json.materials.push({name:name+' MToon',pbrMetallicRoughness:{baseColorFactor:[...base,1],metallicFactor:0,roughnessFactor:1},
-        extensions:{VRMC_materials_mtoon:{specVersion:'1.0',shadeColorFactor:base.map(c=>c*shade),shadingShiftFactor:shift,shadingToonyFactor:.32,giEqualizationFactor:.12,parametricRimColorFactor:base.map(c=>c*.20),parametricRimFresnelPowerFactor:3,parametricRimLiftFactor:.08,rimLightingMixFactor:.55,outlineWidthMode:'none'}}})
+      json.materials.push({name:name+' MToon',pbrMetallicRoughness:{baseColorFactor:[...base,1],metallicFactor:0,roughnessFactor:1,...(surface.texture?{baseColorTexture:textureInfo}:{})},
+        extensions:{VRMC_materials_mtoon:{specVersion:'1.0',shadeColorFactor:shadeColor,shadingShiftFactor:shift,shadingToonyFactor:toony,giEqualizationFactor:gi,parametricRimColorFactor:base.map(c=>c*rim),parametricRimFresnelPowerFactor:3,parametricRimLiftFactor:.08,rimLightingMixFactor:.55,outlineWidthMode:'none',...(surface.texture?{shadeMultiplyTexture:textureInfo}:{})}}})
       // MToon ignores vertex colors by specification; omit the attribute
       // so glTF fallback readers also do not multiply the color twice.
       delete attributes.COLOR_0

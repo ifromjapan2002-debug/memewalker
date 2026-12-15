@@ -103,7 +103,13 @@ function hairstyle(g,head,local,r,s,d,chest){
       const [start,mid]=r.spring('lock'+name,head,[path[2],path[3],path[4]].map(local),s*.08,1.32)
       weight=([,y])=>y>0?[head,start,clamp(1-y/.29)]:[start,mid,clamp((-y/length-.36)*3)]
     }
-    stroke(weight,d.bodyProfile===3?([x,y])=>mix(shade(base,.86),light,.32*Math.exp(-(((y+.13)/.26)**2))):base,path,d.bodyProfile===3?[.18,.19,.14,.10,.003]:[.204,.22,.17,.124,.005],16,24,.64)
+    if(d.bodyProfile===3){
+      // Three overlapping ribbons, broad at the root and pointed at the hem.
+      for(let k=-1;k<=1;k++){
+        const lock=path.map(([u,v,w],i)=>[u+a*k*(.047+.018*i),v+(i>1?.10*Math.abs(k)*(i/4):0),w+.031*(1-Math.abs(k))+.009*k*i])
+        stroke(weight,([x,y])=>mix(shade(base,.86+.055*(1-Math.abs(k))),light,.34*Math.exp(-(((y+.13+.08*k)/.26)**2))),lock,[.085,.103,.081,.045,.0025],14,24,.62)
+      }
+    }else stroke(weight,base,path,[.204,.22,.17,.124,.005],16,24,.64)
     if(d.bodyProfile!==3)stroke(weight,light,path.map(([u,v,w],i)=>[u+.066*a,v,w+[.096,.142,.122,.076,0][i]]),
       [.003,.023,.014,.005,.001],6,16)
     if(d.sides===2){
@@ -400,20 +406,22 @@ export function avatarBytes(input){
   r.sphere(chest,[0,shoulder-.044,0],.071)
   const body=meshBuilder('Wardrobe',scale)
   const separate=d.bodyProfile===3
-  const layer=separate?Object.fromEntries(Object.entries({body:'Body',jacket:'Jacket',shorts:'Bottom',socks:'Socks',skirt:'Skort',hair:'Hair'}).map(([k,v])=>[k,meshBuilder(v,scale)])):null
+  const layer=separate?Object.fromEntries(Object.entries({body:'Body',jacket:'Jacket',shorts:'Bottom',socks:'Socks',skirt:'Skort',hair:'Hair'}).map(([k,v])=>[k,meshBuilder(v,scale,[],[],k==='hair')])):null
   outfit(body,r,d,neck,hip,spine,chest,h,shoulder,center-.62*size,layer)
   hairstyle(separate?layer.hair:body,head,local,r,size,d,chest)
   const face=meshBuilder('Face',scale,[...features,...expressions],
-    [...features.map(k=>d[k]/100),...expressions.map(()=>0)])
+    [...features.map(k=>d[k]/100),...expressions.map(()=>0)],separate)
   face.faceMap=local
   face.map(local)
   faceParts(face,head,d,size)
-  const surfaces=[body.finish(),face.finish()]
+  const faceSurface=face.finish()
+  if(separate)faceSurface.toon={base:[1,1,1],shade:.78,shadeColor:[.82,.75,.76],shift:.10,toony:.74,gi:.40,rim:.025}
+  const surfaces=[body.finish(),faceSurface]
   if(separate){
     const tone=(surface,color,shadeFactor,shift)=>({...surface,toon:{base:new Color(color).toArray(),shade:shadeFactor,shift}})
     // Match the existing vertex-colored face under both AR and studio lighting.
     surfaces.push(layer.body.finish(),tone(layer.jacket.finish(),d.jacketColor,.62,-.08),
-      tone(layer.shorts.finish(),navy,.60,-.08),layer.hair.finish())
+      tone(layer.shorts.finish(),navy,.60,-.08),{...layer.hair.finish(),toon:{base:[1,1,1],shade:.72,shadeColor:[.78,.70,.64],shift:.02,toony:.64,gi:.28,rim:.045}})
     if(d.bottom===1)surfaces.push(tone(layer.socks.finish(),navy,.61,-.08),{...tone(layer.skirt.finish(),d.jacketColor,.52,-.10),clothFit:{version:1,scale,build:d.build/100}})
   }
   return encodeModel({...r,scale,surfaces,expressions})
