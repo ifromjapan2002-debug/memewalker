@@ -48,9 +48,10 @@ jobs:
           export CHROMIUM_PATH="$CHROME_PATH"
           npm run smoke
           node tests/assets-browser.mjs
+          node tests/occlusion-browser.mjs
   ios:
     needs: runtime
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -103,6 +104,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.13'
+      - name: Check depth sampling and plane boundaries
+        run: |
+          javac -d "$RUNNER_TEMP" android/app/src/main/java/com/memewalker/astra/SpatialSamples.java android/tests/SpatialSamplesTest.java
+          java -cp "$RUNNER_TEMP" com.memewalker.astra.SpatialSamplesTest
       - run: gradle -p android :app:assembleDebug :app:lintDebug
       - run: python3 tools/release_check.py android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v6
