@@ -1,4 +1,52 @@
-# 0.2.0 試験記録
+# 0.3.0（ビルド2）試験記録
+
+2026年12月15日。[開発ブランチの実行 49436037208](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49436037208) とクラウド上の Linux で確認。対象のアプリコードは `e7f8f4f5b9e04fba6a55b9887b199a2002975209`。実機へのインストール・カメラ・センサー・撮影保存は未確認です。
+
+## 成果物と照合
+
+GitHub へのログインが必要です。Actions の保持期限は両方とも2026年12月22日 01時13分ごろ（UTC）となっています。期日後は同一コミットの再実行で再生成できます。再生成時の署名とファイルハッシュは変わることがあります。
+
+| 配布物 | ZIPの中身 | 展開後のバイト数 | 展開後の SHA-256 |
+| --- | --- | ---: | --- |
+| [iPhone 用 ZIP](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49436037208/artifacts/16831696211) | 未署名 `MemeWalker.ipa` | 16,106,221 | `c430dad7c213d4152439506811878194e653a8ecabf0274450932edb79fe5889` |
+| [Android 用 ZIP](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49436037208/artifacts/16832000747) | デバッグ署名 `app-debug.apk` | 18,292,598 | `f114c21dbebdcfd2f83cbe6db4f7e63679fd65fb629e796e323b82977b389d6c` |
+
+取得した外側の ZIP を GitHub のダイジェストと照合し、両方の内部ファイルの CRC を確認。IPA の `Payload/MemeWalker.app/dist/` と APK の `assets/` の9ファイルをローカルの `dist/` とバイト単位で比較し、すべて一致しました。ローカルで別途作る APK は CI とデバッグ鍵が異なり得ます。
+
+## 検証内容
+
+| 検査 | 結果 |
+| --- | --- |
+| 監査前 | `5fe5029` で既存の Node 34件、ブラウザ操作と物理検証を実行。追跡・入力、再生不能な選択での追従解除などを修正 |
+| [共有コード](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49436037208/job/152173130544) | CI・ローカルとも Node 86件合格。失敗・スキップ0。体格、歩行接地、視線、着席、手のIK、個別設定、探索、停止、期限切れ、簡略障害物、末端補正を含む |
+| [ブラウザ](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49436037208/job/152173237526) | 5本合格。1〜8人、個別振付と不正入力の復旧、PMD・PMXのAmmo 80ステップ、SDEF/QDEF、VRM・VRMA、両画面の遮蔽、縦横編集、VRM再読込、着席・乾杯・飲食、受け渡し、役別設定の復元、内カメラの排他制御を確認 |
+| [iOS](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49436037208/job/152173237681) | macOS の Swift 試験、深度の単位・信頼度・4方向・行幅・床境界、Xcode 実機向け Release ビルド、IPA 展開・同梱検査に合格。AppIntents 非依存によるメタデータ抽出省略の警告あり |
+| [Android](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49436037208/job/152173237512) | Java で深度の向き・クロップ・行幅・符号・床を検証。Gradle の assembleDebug と lintDebug に合格。取得した APK で v2署名、16 KB整列、minSdk 29、targetSdk 36、権限 CAMERA のみを確認。Gradle 9 移行前に非推奨機能の確認が必要 |
+| ローカルの動画試験 | 外部の全身動画1本で195/195コマ検出、解析約22秒。動作適用、保存、再読込、削除、書出しと再読込が成功。鏡像JPEGの別試験で同意前・停止後の破棄、推論と骨格反映、期限切れ、再開、壊れた入力を確認。検出率は関節精度を示しません。試験動画は同梱しません |
+| 配布前静的検査 | `tools/release_check.py` でアイコン、権限、ライセンスの目印、Ammo・MediaPipe のハッシュ、各パッケージを確認。ストア審査や外部素材の権利を保証する検査ではありません |
+
+初回の iOS ジョブは macOS ランナーを確保できず終了。標準 Intel ランナーに変更し、XcodeGen は公式 2.49.1 の ZIP を SHA-256 で固定しました。中間版 [638730a の実行](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49435034631) と最終版で両OSとも成功しました。比較用のトップ階層 Web 版と旧 ARKit 試験用ワークフローには変更がありません。
+
+## 再現方法
+
+[README](README.md) のビルドに続き `runtime/` で実行します。ブラウザには Chrome または Chromium が必要です。ローカル動画を使う最後の2件は CI 対象外です。
+
+```sh
+npm test
+npm run smoke
+node tests/assets-browser.mjs
+node tests/occlusion-browser.mjs
+node tests/creator-browser.mjs
+node tests/social-browser.mjs
+node tests/studio-browser.mjs /path/to/permitted-full-body.mp4
+node tests/live-browser.mjs /path/to/permitted-full-body.mp4
+```
+
+実機試験手順と未検証項目は [NATIVE_TRIAL.md](NATIVE_TRIAL.md)、段階別の変更は [STATUS.md](STATUS.md) に記載しています。
+
+---
+
+# 過去の記録　0.2.0
 
 2026年12月13日。対象コミット `3d702ece0876db2505d07960b896304b28c3112b`。 [GitHub Actions 実行 49104320649](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49104320649) のログと、クラウド上の Linux で再現しました。実機向けパッケージの生成と、端末上での動作確認を分けて記録しています。
 
