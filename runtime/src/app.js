@@ -9,6 +9,7 @@ import {members,extension} from './archive.js'
 
 import {createRoom,makeOccluder,makeGuides,inside} from './spatial.js'
 import {createAutonomy} from './autonomy.js'
+import {createClearance} from './clearance.js'
 import {createItems} from './items.js'
 import {actorAt,relativeSlot,formationStep} from './social.js'
 import {furniture} from './furniture.js'
@@ -81,6 +82,7 @@ const stick={x:0,y:0}
 const specs=()=>cast.map(a=>a.spec)
 const duration=()=>action==='external'?Math.max(0,...cast.map(a=>a.duration||0)):action==='ai'?clip?.duration:0
 const room=createRoom(),occlusion=makeOccluder(),guides=makeGuides(world)
+const clearance=createClearance()
 const autonomy=createAutonomy(),items=createItems(world,notify)
 let selfie=false,switching=false,switchTimer,latestPoses=[],renderedActions=[]
 const role=()=>+$('partner').value||0
@@ -413,6 +415,7 @@ async function replace(next){
     return a
   }):[]
   const updated=next.map((s,i)=>s===cast[i]?.spec?cast[i]:staged.shift())
+  clearance.restore()
   items.clear()
   for(const a of cast)if(!updated.includes(a)){group.remove(a.root);a.dispose()}
   cast=updated
@@ -831,6 +834,7 @@ function positionCamera(){
   camera.updateMatrixWorld(true)
 }
 function update(dt){
+  clearance.restore()
   const view=camera.matrixWorld.elements
   const yaw=T.MathUtils.degToRad(+$('yaw').value)
   if(sheet.open||recording)clearInput()
@@ -947,6 +951,7 @@ function update(dt){
   for(const [i,a] of cast.entries()){
     const {external}=states[i]
     a.update(dt,external?Math.min(time,a.duration):time,formation!=='original',physics,external)
+    if(valid&&physics&&!selfie&&!['external','ai','dance'].includes(action))clearance.apply(a,env.boxes,origin,dt)
   }
 }
 function draw(){
