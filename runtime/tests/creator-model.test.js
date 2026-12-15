@@ -536,7 +536,16 @@ test('CC0-derived fixed head template has stable topology and nonzero signed sha
   assert.ok(positions.every(Number.isFinite)&&indices.every(i=>i<positions.length/3))
   const p=[.43,-.53,.74]
   assert.deepEqual(shapeHead(p,0),p)
-  assert.notDeepEqual(shapeHead(p,-100),shapeHead(p,100))
+  // Some artist targets share the same local offsets. Test the surface,
+  // not an arbitrary cheek point, and require a meaningful nonzero difference.
+  let distinct=0,maxDifference=0
+  for(let y=-.9;y<.65;y+=.035)for(let x=0;x<=.9;x+=.025){
+    const a=shapeHead([x,y,.8],-100),b=shapeHead([x,y,.8],100)
+    const diff=Math.hypot(...a.map((v,i)=>v-b[i]))
+    if(diff>1e-5)distinct++
+    maxDifference=Math.max(maxDifference,diff)
+  }
+  assert.ok(distinct>100&&maxDifference>.025)
   assert.ok(Math.abs(basisRelief(.45,-.30))>.00001)
   assert.ok(shapeHead(p,100).every(Number.isFinite))
 })
