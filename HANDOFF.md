@@ -51,7 +51,7 @@
 - pixiv公式の旧ベータCC0一覧で HairSample_Male を確認。固定mirrorの実ファイル（18,481,892 bytes、Git blob 46e8c583ce5df3b8ee167141b59ba3ad583a2687）を取得し、内部metaのCC0・商用Allowを照合。詳細な出典は CreatorAnatomy.md に記録。
 - 元のFumiriyaの顔・人体・人型骨格・表情を保ち、流し髪（8つのSpring Boneグループ）とパーカー・パンツ・靴（フードと紐の2つのSpring Boneグループ）を独立交換する。旧男女の設定・保存を維持するため男性専用設定IDを追加。衣装は骨格位置でフィットさせる試作。
 - creator-donor-build.mjs で不要な顔/肌/画像を省き、同梱用男性ドナーを18.48MB→5.02MBに削減。全3パターンの出力が元ドナーを使用した場合とバイト単位で同一。新規依存・有料素材なし、アプリ内出典表示更新。素材のCC0は商標等や配布条件全般を保証しないため引き続き確認する。
-- ローカルの関連テスト6件・構文確認成功。push後の全CIと描画は未確認。
+- ローカルの関連テスト6件・構文確認成功。初回 [a116995](https://github.com/ifromjapan2002-debug/memewalker/commit/a116995ee2a64062b493160df91058628940dc43) の [Native](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49692916326) は132/132・build・browser・Android APK・iOSすべて成功、[描画](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49692916344) も成功。しかし実画像でパンツ前面と側面の大きな肌貫通を発見（立位・着席・ダンス）。髪は顔正面で自然な毛束を確認。衣装交換時のみ、腰位置+10cmより下の被覆肌三角形を非描画にし、脚・足の貫通を抑制する。顔・手・首・上半身・肌UV/素材/骨格/ウェイト・衣装形状を維持。関連2テスト成功。修正後のCI・描画結果を再確認する。
 
 ## 未解決と次回の作業（順序）
 1. 次回の最新HEADとCIを確認。今回の男性独立交換のCIと画像を確認。記録のみのコミットは [skip ci] を利用。

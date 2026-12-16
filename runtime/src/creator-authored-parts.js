@@ -216,6 +216,29 @@ export function composeAuthoredParts(j,bin,s,sbin,d){
     for(const id of ids)donorBodyMaterials.add(id)
   }
   j.meshes[1].primitives=j.meshes[1].primitives.filter(p=>!removeBodyMaterials.has(p.material))
+  if(male&&swapOutfit){
+    // The fitted donor trousers/shoes are narrower than Fumiriya's rest
+    // body. Hide the covered lower-body skin triangles rather than enlarging
+    // the artist mesh. Keep the original hands, neck, head, upper body,
+    // skin material and shared vertex/weight data. The long hoodie overlaps
+    // the cutoff (hip height + 10 cm), including in the seated pose.
+    const cutoff=targetWorld(named(j,'J_Bip_C_Hips'))[1]+.10
+    j.meshes[1].primitives=j.meshes[1].primitives.flatMap(p=>{
+      if(p.material!==9)return [p]
+      const pos=accessor(j,bin,p.attributes.POSITION,'VEC3',5126,12)
+      const idx=accessor(j,bin,p.indices,'SCALAR',5125,4)
+      if(idx.a.count%3)throw Error('Unexpected body skin triangles')
+      const kept=[]
+      for(let i=0;i<idx.a.count;i+=3){
+        const tri=[0,1,2].map(k=>idx.view.getUint32(idx.start+(i+k)*idx.stride,true))
+        if(tri.some(id=>id>=pos.a.count))throw Error('Invalid skin index')
+        if(tri.some(id=>vec(pos,id,1)>=cutoff))kept.push(...tri)
+      }
+      if(!kept.length)return []
+      if(kept.length===idx.a.count)return [p]
+      return [{...p,indices:newAccessor(idx.a,Uint32Array.from(kept),34963,{count:kept.length,min:undefined,max:undefined})}]
+    })
+  }
   if(donorBodyMaterials.size){
     const body=meshNode(s,donorBodyMesh),mapped=remapMesh(donorBodyMesh,s.nodes[body].skin)
     const primitives=s.meshes[donorBodyMesh].primitives.filter(p=>donorBodyMaterials.has(p.material)).map(mapped.primitive)
@@ -236,3 +259,4 @@ export function composeAuthoredParts(j,bin,s,sbin,d){
   j.buffers[0].byteLength=out.length
   return out
 }
+
