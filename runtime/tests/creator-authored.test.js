@@ -286,7 +286,22 @@ test('male donor hair and hoodie interchange without replacing the original face
   for(const [name,patch] of Object.entries({hair:{authoredMaleHair:1},outfit:{authoredMaleOutfit:1},both:{authoredMaleHair:1,authoredMaleOutfit:1}})){
     const {doc:j,bin}=parseAuthored(editAuthoredBase({...style,...patch},source),true)
     assert.deepEqual(j.meshes[0],a.meshes[0],name)
-    assert.deepEqual(j.meshes[1].primitives.filter(p=>p.material===9),skin)
+    const editedSkin=j.meshes[1].primitives.filter(p=>p.material===9)
+    if(!patch.authoredMaleOutfit)assert.deepEqual(editedSkin,skin)
+    else{
+      assert.equal(editedSkin.length,3)
+      assert.deepEqual(editedSkin.slice(1),skin.slice(2))
+      assert.deepEqual(editedSkin[0].attributes,skin[0].attributes)
+      const p=editedSkin[0],idx=j.accessors[p.indices],pos=j.accessors[p.attributes.POSITION]
+      assert.ok(idx.count<a.accessors[skin[0].indices].count)
+      const iv=j.bufferViews[idx.bufferView],pv=j.bufferViews[pos.bufferView],v=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
+      for(let i=0;i<idx.count;i+=3){
+        const ys=[0,1,2].map(k=>v.getFloat32((pv.byteOffset||0)+(pos.byteOffset||0)+v.getUint32((iv.byteOffset||0)+(idx.byteOffset||0)+(i+k)*4,true)*(pv.byteStride||12)+4,true))
+        assert.ok(ys.some(y=>y>=1.24704943))
+        assert.ok(ys.every(y=>y>1.1),'covered leg skin is still referenced')
+      }
+      assert.deepEqual(j.materials[9],a.materials[9])
+    }
     assert.deepEqual(j.extensions.VRM.humanoid,a.extensions.VRM.humanoid)
     assert.deepEqual(j.extensions.VRM.blendShapeMaster,a.extensions.VRM.blendShapeMaster)
     assert.match(j.extensions.VRM.meta.reference,/HairSample_Male/)
@@ -330,3 +345,4 @@ test('male donor hair and hoodie interchange without replacing the original face
     assert.deepEqual(m.pbrMetallicRoughness.baseColorFactor.slice(0,3),color.map(x=>x/255))
   }
 })
+
