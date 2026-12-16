@@ -32,9 +32,14 @@
 - pinned Shibu/ShinoのVRMメタデータ・Shibuのbody skin頂点をGitHubから直接確認。6本のスカートspringは20mmのhitRadius、太腿の3球は各81mm。肌頂点の実測最大半径は上から約87/81/72mm。スカート専用コライダーを複製・適合しhitRadiusを6mmに変更、他のspringや原素材、男/外部/従来モデルは不変更。着席時の過剰な押し出しの軽減を狙う試験的変更。詳細はCreatorAnatomy.md。衝突の完全解決は未確認。
 - 回帰テストで女性の旧/交換衣装、他spring・maleの保持を検証。着席画像を前/側/背から追加。新CIが完了したら旧画像と比較し、肌貫通とスカートの広がりを確認する。髪の突出は次回の優先課題として残す。
 
+## 2026-12-16 CC0モデルの表示倍率と衝突半径
+- 基準 8474c22 の [Native](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49600359915) は failure。runtime/browser/android 成功、ios は cancelled、stepsなし・ログ404で原因不明。[描画](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49600359831) 成功。7b64cc0と交換後の着席正面を比較し、裾の左右の広がりはやや縮小。横からは太腿前部が覆われず、前髪は立位でも水平に突出。旧画像には同じ側面・背面がなく比較不可。
+- assets.js で身長を1に正規化する一方、three-vrm v3.4.2 の VRMSpringBoneColliderShapeSphere と VRMSpringBoneJoint は半径を世界座標の距離として直接使用。creator-spring-scale.js で編集済みCC0 VRM 0の球とジョイントだけ、初期化・リサイズ等のreset時に元半径×ワールド倍率を適用。ファイル出力値は維持。描画CIに交換後の顔の前・側面を追加。
+- Nodeの新規テスト2件と変更JSの構文確認に成功。push CIの結果は下記参照。
+
 ## 未解決と次回の作業（順序）
-1. 最新HEADのNative CI・Creator visual checksを確認。失敗時は該当ジョブのログのエラー部分だけ取得し、最優先で修正する。
-2. 新しい座位の画像（authored-seated/side, swap-both-seated/side/back）と7b64cc0の旧画像を比較。スカートの広がり・貫通と立位/ダンス回帰を確認。ロングヘアの突出は物理あり/なし・近接表示で原因を切り分ける。CI成功だけでは視覚的品質を保証しない。
+1. この変更のpush CIは未確定。Native全ジョブ（特にios）と描画を確認し、失敗時は該当ログから修正。
+2. 8474c22と新しい着席・立位・ダンス画像を比較。髪の突出が残れば物理OFFと近接画像を比較。
 3. `runtime/src/creator-authored-parts.js` の衣装フィット・必要なら肌の被覆境界の修正。女性の交換機能を維持し、男性の独立交換は適合するCC0ドナーと検証方法を確保してから着手する。
 4. 実機でメモリ・ロード時間・フレームレート・AR/外部PMX/VRM/VMD/VRMA/複数キャラの回帰を確認する。CIは実機試験の代替ではない。
 

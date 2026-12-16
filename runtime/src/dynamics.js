@@ -6,7 +6,7 @@ import { ensureAmmo } from './ammo.js'
 // A moving AR anchor, a resize, or a relocalization must not be mistaken
 // for the velocity of the hair/cloth tips. Use the normalized body frame
 // so the discontinuity threshold is the same fraction of every actor.
-export function vrmSprings(body, springs) {
+export function vrmSprings(body, springs, syncRadii) {
   const previous = new T.Vector3(), orientation = new T.Quaternion()
   const point = new T.Vector3(), rotation = new T.Quaternion(), scale = new T.Vector3()
   let height = 0, active = false
@@ -17,6 +17,7 @@ export function vrmSprings(body, springs) {
     if (reset || enabled !== active || dt > .12 || Math.abs(scale.y-height) > 1e-6 ||
         point.distanceToSquared(previous) > (.25*height)**2 || orientation.angleTo(rotation) > .6) {
       body.updateMatrixWorld(true)
+      syncRadii?.()
       springs.reset()
     }
     if (enabled && dt > 0) {

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [development/astra-native]
-    paths: ['.github/workflows/creator-preview.yml', 'runtime/src/creator*.js', 'runtime/src/app.css', 'runtime/creator-asset-build.mjs', 'runtime/assets/**', 'runtime/tests/creator*', 'runtime/package*.json']
+    paths: ['.github/workflows/creator-preview.yml', 'runtime/src/creator*.js', 'runtime/src/dynamics.js', 'runtime/src/assets.js', 'runtime/src/app.css', 'runtime/creator-asset-build.mjs', 'runtime/assets/**', 'runtime/tests/creator*', 'runtime/package*.json']
 permissions:
   contents: read
 jobs:
@@ -107,6 +107,7 @@ jobs:
             await field('tab-hair').evaluate(e=>e.click())
             await swap('authoredHair-1')
             await field('full').evaluate(e=>e.click());await shot('swap-hair-front');await turn();await shot('swap-hair-side');await turn();await shot('swap-hair-back')
+            await field('closeup').evaluate(e=>e.click());await shot('swap-hair-face');await turn();await shot('swap-hair-face-side')
             await swap('authoredHair-0')
             await field('tab-outfit').evaluate(e=>e.click())
             await swap('authoredOutfit-1')

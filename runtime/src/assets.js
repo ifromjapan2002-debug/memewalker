@@ -1,3 +1,4 @@
+import {authoredSpringScale} from './creator-spring-scale.js'
 import * as T from 'three'
 import { MMDLoader } from 'three/addons/loaders/MMDLoader.js'
 import { createVRMAnimationClip } from '@pixiv/three-vrm-animation'
@@ -134,7 +135,7 @@ function actorFor(model) {
   const fitCloth=creatorClothFit(scene,vrm)
   let clothReport=null
   const springs = vrm?.springBoneManager
-  const updateSprings = springs?.joints.size ? vrmSprings(body, springs) : null
+  const updateSprings = springs?.joints.size ? vrmSprings(body, springs, authoredSpringScale(vrm)) : null
   let action, lastTime = 0, lastMode, lastCenter, springOn = false, detached = false
   function resetPose() {
     targets.forEach((b,i) => {
