@@ -405,3 +405,71 @@ test('authored eye width, height and tilt independently edit both eyelids with b
     assert.deepEqual(editAuthoredBase({...style,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0},source),editAuthoredBase(style,source))
   }
 })
+
+test('authored body editing moves actual skin, clothes and rig together while retaining topology',()=>{
+  setAuthoredBase(authoredDonorBytes(),3)
+  setAuthoredBase(authoredMaleDonorPartBytes(),4)
+  const read=(j,bin,id,n)=>{
+    const a=j.accessors[id],v=j.bufferViews[a.bufferView],dv=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
+    const start=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||n*4
+    return Array.from({length:a.count},(_,i)=>Array.from({length:n},(_,k)=>dv.getFloat32(start+i*stride+k*4,true)))
+  }
+  const raw=(j,bin,id)=>{
+    const v=j.bufferViews[j.accessors[id].bufferView]
+    return Buffer.from(bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength))
+  }
+  function skeleton(j){
+    const parent=new Map(),cache=new Map()
+    j.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>parent.set(c,i)))
+    const get=i=>{
+      if(cache.has(i))return cache.get(i)
+      const v=(j.nodes[i].translation||[0,0,0]).map((x,k)=>x+(parent.has(i)?get(parent.get(i))[k]:0))
+      cache.set(i,v);return v
+    }
+    return {get,bone:name=>get(j.extensions.VRM.humanoid.humanBones.find(b=>b.bone===name).node)}
+  }
+  const width=r=>Math.abs(r.bone('leftUpperArm')[0]-r.bone('rightUpperArm')[0])
+  const scale=j=>j.nodes.find(n=>n.name==='MW Height')?.scale[0]||1
+  const leg=(j,r)=>(r.bone('hips')[1]-r.bone('leftFoot')[1])*scale(j)
+  for(const [source,style,swap] of [[authoredBytes(),d,{authoredHair:1,authoredOutfit:1,authoredLongLength:115}],[authoredMaleBytes(),presets[8][1],{authoredMaleHair:1,authoredMaleOutfit:1}]]){
+    const variant=patch=>parseAuthored(editAuthoredBase({...style,...patch},source),true)
+    const a=variant({}),rig=skeleton(a.doc),body=a.doc.meshes[1].primitives[0],pos=body.attributes.POSITION
+    const normal=a.doc.meshes[1].primitives[0].attributes.NORMAL
+    const wide=variant({authoredShoulders:100}),narrow=variant({authoredShoulders:-100})
+    assert.ok(width(skeleton(wide.doc))>width(rig)*1.12)
+    assert.ok(width(skeleton(narrow.doc))<width(rig)*.88)
+    const waist=variant({authoredWaist:100}),w0=read(a.doc,a.bin,pos,3),w1=read(waist.doc,waist.bin,pos,3)
+    const spine=rig.bone('spine'),hips=rig.bone('hips'),mid=hips[0],waistY=hips[1]+(spine[1]-hips[1])*.8
+    const ids=w0.flatMap((v,i)=>Math.abs(v[1]-waistY)<.015&&Math.abs(v[0]-mid)>.055?[i]:[])
+    assert.ok(ids.length>5)
+    assert.ok(ids.some(i=>Math.abs(w1[i][0]-mid)>Math.abs(w0[i][0]-mid)*1.10))
+    const longer=variant({authoredLegLength:100}),shorter=variant({authoredLegLength:-100})
+    assert.ok(leg(longer.doc,skeleton(longer.doc))>leg(a.doc,rig)*1.04)
+    assert.ok(leg(shorter.doc,skeleton(shorter.doc))<leg(a.doc,rig)*.96)
+    // The top of the base mesh and foot soles remain at the same displayed
+    // height (the rest-space leg change is compensated by the height wrapper).
+    function top(s){return Math.max(...s.doc.meshes.flatMap(m=>m.primitives.map(p=>s.doc.accessors[p.attributes.POSITION].max?.[1]||0)))*scale(s.doc)}
+    assert.ok(Math.abs(top(longer)-top(a))<.003)
+    assert.ok(Math.abs(top(shorter)-top(a))<.003)
+    assert.deepEqual(editAuthoredBase({...style,authoredShoulders:0,authoredWaist:0,authoredLegLength:0},source),editAuthoredBase(style,source))
+    for(const [patch,reference] of [[{authoredShoulders:100,authoredWaist:-100,authoredLegLength:100},a],[{...swap,authoredShoulders:-100,authoredWaist:100,authoredLegLength:-100},variant(swap)],[{...swap,authoredShoulders:100,authoredWaist:-100,authoredLegLength:100},variant(swap)]]){
+      const state=variant(patch),{doc:j,bin}=state,r=skeleton(j)
+      assert.deepEqual(j.meshes,reference.doc.meshes)
+      assert.deepEqual(j.skins,reference.doc.skins)
+      assert.deepEqual(j.extensions.VRM.humanoid,reference.doc.extensions.VRM.humanoid)
+      assert.deepEqual(j.extensions.VRM.blendShapeMaster,reference.doc.extensions.VRM.blendShapeMaster)
+      assert.deepEqual(j.images,reference.doc.images)
+      assert.notDeepEqual(raw(j,bin,pos),raw(reference.doc,reference.bin,pos))
+      assert.notDeepEqual(raw(j,bin,normal),raw(reference.doc,reference.bin,normal))
+      for(const m of j.meshes)for(const p of m.primitives){
+        for(const id of [p.indices,p.attributes.JOINTS_0,p.attributes.WEIGHTS_0,p.attributes.TEXCOORD_0])
+          if(id!==undefined)assert.deepEqual(raw(j,bin,id),raw(reference.doc,reference.bin,id))
+      }
+      for(const s of j.skins){
+        const matrices=read(j,bin,s.inverseBindMatrices,16)
+        s.joints.forEach((id,i)=>r.get(id).forEach((x,k)=>assert.ok(Math.abs(x+matrices[i][12+k])<1e-5)))
+      }
+      assert.ok(j.extensions.VRM.secondaryAnimation.colliderGroups.every(g=>g.colliders.every(c=>c.radius>0&&Number.isFinite(c.radius)&&Object.values(c.offset).every(Number.isFinite))))
+    }
+  }
+})

@@ -1,4 +1,5 @@
 import {composeAuthoredParts} from './creator-authored-parts.js'
+import {sculptAuthoredBody} from './creator-authored-body.js'
 import {sculptAuthoredFace} from './creator-authored-face.js'
 // Direct editing of the pinned CC0 beta VRM. No mesh regeneration.
 // The source is bundled at build time; no runtime network requests.
@@ -220,7 +221,8 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
   }
   // A shared scene wrapper scales the entire skeleton and its meshes
   // together, preserving skin-space relationships.
-  const scale=(d.height??(male?192:162))/100/(male?1.92155373:1.615961288831)
+  const bodyLengthDelta=sculptAuthoredBody(j,bin,d)
+  const scale=(d.height??(male?192:162))/100/((male?1.92155373:1.615961288831)+bodyLengthDelta)
   if(Math.abs(scale-1)>1e-6){
     const roots=j.scenes[0].nodes
     j.scenes[0].nodes=[j.nodes.length]

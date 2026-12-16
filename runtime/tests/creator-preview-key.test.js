@@ -79,3 +79,24 @@ test('authored eye settings persist independently and undo to the previous shape
   session.load(reopened)
   assert.equal(session.style.authoredEyeTilt,45)
 })
+
+test('authored body controls preserve old saves, invalidate authored preview only and persist',()=>{
+  const keys=['authoredShoulders','authoredWaist','authoredLegLength']
+  for(const k of keys){
+    assert.equal(settings({})[k],0)
+    assert.equal(settings({[k]:1000})[k],100)
+    assert.equal(settings({[k]:-1000})[k],-100)
+    for(const assetBase of [0,1,2]){
+      const a=settings({assetBase}),b=settings({assetBase,[k]:75})
+      if(assetBase)assert.notEqual(key(a),key(b),k)
+      else assert.equal(key(a),key(b),k)
+    }
+  }
+  const session=editSession({assetBase:1,height:162})
+  session.edit({authoredShoulders:65,authoredWaist:-50,authoredLegLength:80})
+  const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)}
+  library(storage).save(null,'Body edit',session.style)
+  const saved=library(storage).records[0].style
+  assert.deepEqual(keys.map(k=>saved[k]),[65,-50,80]);assert.equal(saved.height,162)
+  session.undo();assert.deepEqual(keys.map(k=>session.style[k]),[0,0,0])
+})

@@ -49,7 +49,7 @@ export function editSession(initial){
 
 // Authored CC0 settings are baked into GLB geometry, not live face morphs.
 export function previewGeometryKey(d,features){
-  const common=['assetBase','height','width','jaw','nose','lips','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredSkin','authoredBottomMode','authoredBottom','authoredShoes','hair','iris','jacketColor','trim']
+  const common=['assetBase','height','authoredShoulders','authoredWaist','authoredLegLength','width','jaw','nose','lips','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredSkin','authoredBottomMode','authoredBottom','authoredShoes','hair','iris','jacketColor','trim']
   const keys=d.assetBase===1?[...common,'authoredHair','authoredOutfit',...(!d.authoredHair?['fringeLength','sideLength','backLength']:['authoredLongLength'])]:d.assetBase===2?[...common,'authoredMaleHair','authoredMaleOutfit']:null
-  return JSON.stringify(Object.entries(d).filter(([k])=>keys?keys.includes(k):!features.includes(k)&&k!=='height'&&!['authoredEyeWidth','authoredEyeHeight','authoredEyeTilt'].includes(k)))
+  return JSON.stringify(Object.entries(d).filter(([k])=>keys?keys.includes(k):!features.includes(k)&&k!=='height'&&!['authoredShoulders','authoredWaist','authoredLegLength','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt'].includes(k)))
 }

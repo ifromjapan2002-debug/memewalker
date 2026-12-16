@@ -54,17 +54,17 @@ jobs:
               assert.deepEqual(state,{selected:'true',loading:true},id+' must rebuild the preview')
               await ready()
             }
-            async function eyes(values){
+            async function editSliders(values){
               const loading=await p.evaluate(values=>{
                 const root=document.querySelector('#avatar-creator div').shadowRoot
                 for(const [id,value] of Object.entries(values)){
                   const e=root.querySelector('#edit-'+id)
-                  if(!e)throw Error('Missing eye slider: '+id)
+                  if(!e)throw Error('Missing authored slider: '+id)
                   e.value=value;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))
                 }
                 return root.querySelector('#apply').disabled
               },values)
-              assert.equal(loading,true,'authored eyes must rebuild the preview')
+              assert.equal(loading,true,'authored sliders must rebuild the preview')
               await ready()
             }
             await ready()
@@ -114,7 +114,7 @@ jobs:
             await field('edit-nose').evaluate(e=>{e.value=65;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await field('edit-lips').evaluate(e=>{e.value=-65;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await ready();await shot('authored-sculpted-face')
-            await eyes({authoredEyeWidth:80,authoredEyeHeight:100,authoredEyeTilt:70});await shot('authored-eyes-open')
+            await editSliders({authoredEyeWidth:80,authoredEyeHeight:100,authoredEyeTilt:70});await shot('authored-eyes-open')
             await field('emotion').selectOption('blink');await p.waitForTimeout(300);await shot('authored-eyes-blink')
             await field('emotion').selectOption('happy');await p.waitForTimeout(300);await shot('authored-sculpted-smile')
             await field('emotion').selectOption('')
@@ -143,6 +143,10 @@ jobs:
             await turn();await shot('swap-both-seated-back')
             await field('full').evaluate(e=>e.click())
             await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('swap-both-dance')
+            await field('pose').selectOption('idle');await field('tab-figure').evaluate(e=>e.click())
+            await editSliders({authoredShoulders:-80,authoredWaist:-100,authoredLegLength:80})
+            await field('full').evaluate(e=>e.click());await shot('female-body-edit-front')
+            await field('pose').selectOption('sit');await p.waitForTimeout(800);await turn();await shot('female-body-edit-sit')
             await field('pose').selectOption('idle');await field('tab-base').evaluate(e=>e.click())
             await field('preset-8').evaluate(e=>e.click());await ready()
             await field('full').evaluate(e=>e.click());await shot('male-front');await turn();await shot('male-side');await turn();await shot('male-back')
@@ -151,7 +155,7 @@ jobs:
             await field('edit-jaw').evaluate(e=>{e.value=-75;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await field('edit-nose').evaluate(e=>{e.value=-70;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await ready();await shot('male-sculpted-face')
-            await eyes({authoredEyeWidth:-70,authoredEyeHeight:-100,authoredEyeTilt:-80});await shot('male-eyes-open')
+            await editSliders({authoredEyeWidth:-70,authoredEyeHeight:-100,authoredEyeTilt:-80});await shot('male-eyes-open')
             await field('emotion').selectOption('blink');await p.waitForTimeout(300);await shot('male-eyes-blink')
             await field('emotion').selectOption('')
             await field('tab-color').evaluate(e=>e.click())
@@ -174,6 +178,10 @@ jobs:
             await field('full').evaluate(e=>e.click());await shot('male-swap-both-front')
             await field('pose').selectOption('sit');await p.waitForTimeout(800);await turn();await shot('male-swap-both-sit-side')
             await field('full').evaluate(e=>e.click());await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('male-swap-both-dance')
+            await field('pose').selectOption('idle');await field('tab-figure').evaluate(e=>e.click())
+            await editSliders({authoredShoulders:100,authoredWaist:-80,authoredLegLength:-80})
+            await field('full').evaluate(e=>e.click());await shot('male-body-edit-front')
+            await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('male-body-edit-dance')
             await field('keep').evaluate(e=>e.click());await field('name').fill('CC0 test');await field('save').evaluate(e=>e.click())
             await field('export').evaluate(e=>e.click())
             await p.waitForFunction(()=>window.sent?.type==='export')
