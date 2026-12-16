@@ -114,7 +114,7 @@ jobs:
             await swap('authoredHair-1')
             await field('full').evaluate(e=>e.click());await shot('swap-hair-front');await turn();await shot('swap-hair-side');await turn();await shot('swap-hair-back')
             await field('closeup').evaluate(e=>e.click());await shot('swap-hair-face');await turn();await shot('swap-hair-face-side')
-            await field('edit-authoredLongLength').evaluate(e=>{e.value=125;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
+            await field('edit-authoredLongLength').evaluate(e=>{e.value=115;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await ready();await field('full').evaluate(e=>e.click());await turn();await shot('swap-hair-longer-side')
             await swap('authoredHair-0')
             await field('tab-outfit').evaluate(e=>e.click())

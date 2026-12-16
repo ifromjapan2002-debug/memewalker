@@ -37,7 +37,7 @@ const neutral={hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff
 // retain their original topology and attachment to the scalp.
 const hairRegions={fringeLength:[17,20,23,34,37,40,43],sideLength:[26,30,46,58],backLength:[49,52,55]}
 function editHairLength(j,bin,d,regions=hairRegions){
-  const factors=Object.fromEntries(Object.keys(regions).map(k=>[k,1+Math.max(-30,Math.min(30,(d[k]??100)-100))*.005]))
+  const factors=Object.fromEntries(Object.keys(regions).map(k=>[k,1+Math.max(-30,Math.min(30,(d[k]??100)-100))*(k==='authoredLongLength' ? .01 : .005)]))
   if(Object.values(factors).every(f=>f===1))return
   const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
   const accessor=(id,type,component,bytes)=>{

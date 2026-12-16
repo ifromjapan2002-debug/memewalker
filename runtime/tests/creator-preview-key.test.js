@@ -29,10 +29,10 @@ test('new authored facial, tint and long hair settings invalidate only applicabl
     const base=settings({assetBase})
     for(const [k,v] of Object.entries({jaw:75,nose:75,lips:-75,authoredSkin:'#ffe0c0',authoredBottomMode:1,authoredBottom:'#c0a080',authoredShoes:'#997755'}))
       assert.notEqual(key(base),key({...base,[k]:v}),k)
-    assert.equal(key(base),key({...base,authoredLongLength:125}))
+    assert.equal(key(base),key({...base,authoredLongLength:115}))
   }
   const long=settings({assetBase:1,authoredHair:1})
-  assert.notEqual(key(long),key({...long,authoredLongLength:125}))
+  assert.notEqual(key(long),key({...long,authoredLongLength:115}))
   assert.equal(settings({}).authoredLongLength,100)
   assert.equal(settings({}).authoredBottomMode,0)
   assert.equal(settings({}).authoredSkin,'#ffffff')

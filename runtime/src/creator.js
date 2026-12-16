@@ -279,7 +279,7 @@ export async function openCreator({count=1,target=0}={}){
       const male=session.style.assetBase===2
       const available={face:['width','jaw','nose','lips'],color:['authoredSkin','iris'],hair:male?['hair']:['authoredHair','fringeLength','sideLength','backLength','authoredLongLength','hair'],figure:['height'],outfit:male?['jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']:['authoredOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']}
       const note=document.createElement('p')
-      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。髪型・衣装の独立交換は未対応です。色は元のテクスチャへの色調調整です。白は元の色を保ちます。':'CC0 実メッシュ試作：髪型・衣装を独立交換できます。ボブは部位別、ロングは全体の長さを調整できます。別パーツは骨格に合わせた試験的フィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。白は元の色を保ちます。'
+      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。髪型・衣装の独立交換は未対応です。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。':'CC0 実メッシュ試作：髪型・衣装を独立交換できます。ボブは部位別、ロングは全体の長さを調整できます。別パーツは骨格に合わせた試験的フィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。'
       editor.append(note)
       for(const k of available[key]||[])field(k)
     }else for(const k of groups[key][1])field(k)

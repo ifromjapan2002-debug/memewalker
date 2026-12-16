@@ -206,7 +206,7 @@ test('female and male face sculpting edits real positions and expression deltas 
   for(const [source,style] of [[authoredBytes(),d],[authoredMaleBytes(),presets[8][1]]]){
     const {doc:a,bin:ab}=parseAuthored(source)
     const before=parseAuthored(editAuthoredBase(style,source),true)
-    const bytes=(j,bin,id)=>{const v=j.bufferViews[j.accessors[id].bufferView];return bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength)}
+    const bytes=(j,bin,id)=>{const v=j.bufferViews[j.accessors[id].bufferView];return Buffer.from(bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength))}
     const p=a.meshes[0].primitives[0]
     const variants=[]
     for(const key of ['jaw','nose','lips']){
@@ -247,7 +247,7 @@ test('independent skin, bottom and shoe tint preserves prior coupled clothing de
 test('donor long hair length changes grafted bones and vertices while preserving face and outfit',()=>{
   setAuthoredBase(authoredDonorBytes(),3)
   const a=parseAuthored(editAuthoredBase({...d,authoredHair:1},source),true)
-  const b=parseAuthored(editAuthoredBase({...d,authoredHair:1,authoredLongLength:125},source),true)
+  const b=parseAuthored(editAuthoredBase({...d,authoredHair:1,authoredLongLength:115},source),true)
   const node=a.doc.nodes.findIndex(n=>a.doc.meshes[n.mesh]?.name==='MW Shino long hair')
   assert.ok(node>=0)
   const id=a.doc.meshes[a.doc.nodes[node].mesh].primitives[0].attributes.POSITION

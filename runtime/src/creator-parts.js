@@ -17,7 +17,7 @@ export const parts = {
   makeup:['なし','チーク','そばかす','リップ']
 }
 export const bounds = {
-  authoredLongLength:[75,125,1],height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
+  authoredLongLength:[85,115,1],height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
   faceShape:[-100,100,1],fringeLength:[80,120,1],sideLength:[75,130,1],backLength:[70,130,1],backVolume:[85,120,1],skirtLength:[100,125,1],
   arms:[85,115,1], legs:[88,112,1], build:[78,125,1],
   chestFit:[88,112,1],waistFit:[85,115,1],hipFit:[88,115,1],
