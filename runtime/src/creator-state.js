@@ -50,6 +50,6 @@ export function editSession(initial){
 // Authored CC0 settings are baked into GLB geometry, not live face morphs.
 export function previewGeometryKey(d,features){
   const common=['assetBase','height','width','jaw','nose','lips','authoredSkin','authoredBottomMode','authoredBottom','authoredShoes','hair','iris','jacketColor','trim']
-  const keys=d.assetBase===1?[...common,'authoredHair','authoredOutfit',...(!d.authoredHair?['fringeLength','sideLength','backLength']:['authoredLongLength'])]:d.assetBase===2?common:null
+  const keys=d.assetBase===1?[...common,'authoredHair','authoredOutfit',...(!d.authoredHair?['fringeLength','sideLength','backLength']:['authoredLongLength'])]:d.assetBase===2?[...common,'authoredMaleHair','authoredMaleOutfit']:null
   return JSON.stringify(Object.entries(d).filter(([k])=>keys?keys.includes(k):!features.includes(k)&&k!=='height'))
 }

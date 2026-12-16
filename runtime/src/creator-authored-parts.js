@@ -1,5 +1,5 @@
 // Transplant authored CC0 primitives without replacing the target face or skin.
-// Both pinned beta VRMs have translation-only rest skeletons. Remap weights
+// The pinned beta VRMs have translation-only rest skeletons. Remap weights
 // by exact joint name; preserve artist topology, UVs and texture data.
 const clone=x=>JSON.parse(JSON.stringify(x))
 const add=(a,b)=>a.map((x,i)=>x+b[i])
@@ -44,30 +44,48 @@ function materialTint(j,id,key,d){
   m.pbrMetallicRoughness.baseColorFactor=[...c,old[3]]
 }
 export function composeAuthoredParts(j,bin,s,sbin,d){
-  if(j.extensions.VRM.meta.title!=='Sendagaya Shibu'||s.extensions.VRM.meta.title!=='Sendagaya Shino')throw Error('Unexpected CC0 part pairing')
-  const swapHair=d.authoredHair===1,swapOutfit=d.authoredOutfit===1
-  const targetHead=head(j),sourceHead=head(s),targetHair=meshNode(j,2),sourceHair=meshNode(s,2)
-  const hairMap=new Map(),roots=[]
-  function graft(id){
+  const targetTitle=j.extensions.VRM.meta.title,donorTitle=s.extensions.VRM.meta.title
+  const male=targetTitle==='Sakurada Fumiriya'&&donorTitle==='HairSample_Male'
+  if(!male&&(targetTitle!=='Sendagaya Shibu'||donorTitle!=='Sendagaya Shino'))throw Error('Unexpected CC0 part pairing')
+  const prefix=male?'MW HairSample_Male ':'MW Shino '
+  const swapHair=(male?d.authoredMaleHair:d.authoredHair)===1,swapOutfit=(male?d.authoredMaleOutfit:d.authoredOutfit)===1
+  const donorBodyMesh=male?s.meshes.findIndex(m=>m.name==='Body.baked'):1
+  const donorHairMesh=male?s.meshes.findIndex(m=>m.name==='Hair001.baked'):2
+  if(donorBodyMesh<0||donorHairMesh<0)throw Error('Missing donor mesh')
+  const targetHead=head(j),sourceHead=head(s),targetHair=meshNode(j,2),sourceHair=meshNode(s,donorHairMesh)
+  const partMap=new Map(),roots=[]
+  const isHood=name=>/^J_Sec_(?:C_Hood|[LR]_HoodString[12])(?:_end)?$/.test(name)
+  function graft(id,kind){
     const n=s.nodes[id]
-    if(!n.name.startsWith('HairJoint-')||n.mesh!==undefined||n.skin!==undefined)throw Error('Unexpected donor hair chain')
-    const index=j.nodes.length;hairMap.set(id,index)
-    const out=clone(n);out.name='MW Shino '+n.name;delete out.children
+    if(!(kind==='hair'?n.name.startsWith('HairJoint-'):isHood(n.name))||n.mesh!==undefined||n.skin!==undefined)throw Error('Unexpected donor part chain')
+    const index=j.nodes.length;partMap.set(id,index)
+    const out=clone(n);out.name=prefix+n.name;delete out.children
     j.nodes.push(out)
-    if(n.children?.length)out.children=n.children.map(graft)
+    if(n.children?.length)out.children=n.children.map(child=>graft(child,kind))
     return index
   }
   if(swapHair){
-    for(const id of s.nodes[sourceHead].children||[])if(s.nodes[id].name.startsWith('HairJoint-'))roots.push(graft(id))
+    for(const id of s.nodes[sourceHead].children||[])if(s.nodes[id].name.startsWith('HairJoint-'))roots.push(graft(id,'hair'))
     if(!roots.length)throw Error('Missing donor hair roots')
     j.nodes[targetHead].children=[...(j.nodes[targetHead].children||[]),...roots]
     // Remove unused original hair spring chains; keep all body spring data.
-    const ts=j.extensions.VRM.secondaryAnimation,ss=s.extensions.VRM.secondaryAnimation
+    const ts=j.extensions.VRM.secondaryAnimation
     ts.boneGroups=ts.boneGroups.filter(g=>!g.bones.some(id=>j.nodes[id].name.startsWith('HairJoint-')))
-    for(const g of ss.boneGroups.filter(g=>g.bones.every(id=>hairMap.has(id)))){
+  }
+  if(male&&swapOutfit){
+    // The hoodie has three extra chains attached to the upper chest, which
+    // are absent in the vest base. Graft just those checked chains.
+    const sourceChest=named(s,'J_Bip_C_UpperChest'),targetChest=named(j,'J_Bip_C_UpperChest')
+    const hoodRoots=(s.nodes[sourceChest].children||[]).filter(id=>isHood(s.nodes[id].name))
+    if(hoodRoots.length!==3||targetChest<0)throw Error('Unexpected hoodie rig')
+    j.nodes[targetChest].children=[...(j.nodes[targetChest].children||[]),...hoodRoots.map(id=>graft(id,'hood'))]
+  }
+  {
+    const ts=j.extensions.VRM.secondaryAnimation,ss=s.extensions.VRM.secondaryAnimation
+    for(const g of ss.boneGroups.filter(g=>g.bones.every(id=>partMap.has(id)))){
       if(!g.bones.length)continue
       const group=clone(g)
-      group.bones=g.bones.map(id=>hairMap.get(id))
+      group.bones=g.bones.map(id=>partMap.get(id))
       group.colliderGroups=(g.colliderGroups||[]).map(i=>{
         const name=s.nodes[ss.colliderGroups[i].node].name
         const mapped=ts.colliderGroups.findIndex(c=>j.nodes[c.node].name===name)
@@ -75,7 +93,7 @@ export function composeAuthoredParts(j,bin,s,sbin,d){
         return mapped
       })
       if(group.center>=0){
-        group.center=hairMap.get(group.center)??named(j,s.nodes[group.center].name)
+        group.center=partMap.get(group.center)??named(j,s.nodes[group.center].name)
         if(group.center<0)throw Error('Missing target spring center')
       }
       ts.boneGroups.push(group)
@@ -118,14 +136,16 @@ export function composeAuthoredParts(j,bin,s,sbin,d){
   })
   const copyMaterial=memo(id=>{
     const m=clone(s.materials[id]),vrm=clone(s.extensions.VRM.materialProperties[id])
-    m.name=vrm.name='MW Shino '+m.name
+    m.name=vrm.name=prefix+m.name
     for(const holder of [m,m.pbrMetallicRoughness||{}])for(const key of ['baseColorTexture','metallicRoughnessTexture','normalTexture','occlusionTexture','emissiveTexture']){
       if(holder[key])holder[key].index=copyTexture(holder[key].index)
     }
     for(const key of Object.keys(vrm.textureProperties||{}))if(vrm.textureProperties[key]>=0)vrm.textureProperties[key]=copyTexture(vrm.textureProperties[key])
     const index=j.materials.length;j.materials.push(m);j.extensions.VRM.materialProperties.push(vrm)
-    const key=id===14||id===15?'hair':id===10||id===12?'jacketColor':id===11?'trim':null
-    if(key&&!(id===12&&d.authoredBottomMode===1))materialTint(j,index,key,d)
+    const materialName=s.materials[id].name
+    const bottom=male?/_Bottoms_.*_CLOTH/.test(materialName):id===12
+    const key=male?(/_HAIR(?:_|$)/.test(materialName)?'hair':bottom||/_Tops_.*_CLOTH/.test(materialName)?'jacketColor':null):(id===14||id===15?'hair':id===10||id===12?'jacketColor':id===11?'trim':null)
+    if(key&&!(bottom&&d.authoredBottomMode===1))materialTint(j,index,key,d)
     return index
   })
   function newAccessor(a,bytes,target,overrides={}){
@@ -147,7 +167,7 @@ export function composeAuthoredParts(j,bin,s,sbin,d){
       if(!offsets.has(slot)){
         const originalNode=original.joints[slot]
         if(originalNode===undefined)throw Error('Invalid donor skin joint')
-        const id=hairMap.get(originalNode)??named(j,s.nodes[originalNode].name)
+        const id=partMap.get(originalNode)??named(j,s.nodes[originalNode].name)
         if(id<0)throw Error('Missing target joint: '+s.nodes[originalNode].name)
         if(!map.has(id)){map.set(id,newJoints.length);newJoints.push(id)}
         offsets.set(slot,{index:map.get(id),delta:sub(targetWorld(id),sourceWorld(originalNode))})
@@ -185,22 +205,29 @@ export function composeAuthoredParts(j,bin,s,sbin,d){
     for(const [key,id] of Object.entries(at))if(!(key in attrs))attrs[key]=copyAccessor(id)
     return {skin:skinId,primitive:p=>({...clone(p),attributes:{...attrs},indices:copyAccessor(p.indices),material:copyMaterial(p.material)})}
   }
-  const bodyMaterials=new Set()
-  if(swapHair)bodyMaterials.add(14)
-  if(swapOutfit)for(const id of [10,11,12,13])bodyMaterials.add(id)
-  if(bodyMaterials.size){
-    const body=meshNode(s,1),mapped=remapMesh(1,s.nodes[body].skin)
-    const primitives=s.meshes[1].primitives.filter(p=>bodyMaterials.has(p.material)).map(mapped.primitive)
-    if(primitives.length!==bodyMaterials.size)throw Error('Missing donor body part')
-    j.meshes[1].primitives=j.meshes[1].primitives.filter(p=>!bodyMaterials.has(p.material))
+  const donorBodyMaterials=new Set(),removeBodyMaterials=new Set()
+  // HairSample_Male contains no separate scalp cap. Remove the vest
+  // model's cap, which would otherwise show through the alternate hair.
+  if(swapHair){removeBodyMaterials.add(14);if(!male)donorBodyMaterials.add(14)}
+  if(swapOutfit){
+    for(const id of [10,11,12,13])removeBodyMaterials.add(id)
+    const ids=male?s.materials.flatMap((m,id)=>/_(Tops|Bottoms|Shoes)_.*_CLOTH/.test(m.name)?[id]:[]):[10,11,12,13]
+    if(ids.length!==(male?3:4))throw Error('Unexpected donor outfit materials')
+    for(const id of ids)donorBodyMaterials.add(id)
+  }
+  j.meshes[1].primitives=j.meshes[1].primitives.filter(p=>!removeBodyMaterials.has(p.material))
+  if(donorBodyMaterials.size){
+    const body=meshNode(s,donorBodyMesh),mapped=remapMesh(donorBodyMesh,s.nodes[body].skin)
+    const primitives=s.meshes[donorBodyMesh].primitives.filter(p=>donorBodyMaterials.has(p.material)).map(mapped.primitive)
+    if(primitives.length!==donorBodyMaterials.size)throw Error('Missing donor body part')
     const index=j.meshes.length
-    j.meshes.push({name:'MW Shino '+(swapHair&&swapOutfit?'scalp and outfit':swapHair?'scalp':'outfit'),primitives})
-    const node=j.nodes.length;j.nodes.push({name:'MW Shino body parts',mesh:index,skin:mapped.skin})
+    j.meshes.push({name:prefix+(!male&&swapHair&&swapOutfit?'scalp and outfit':!male&&swapHair?'scalp':'outfit'),primitives})
+    const node=j.nodes.length;j.nodes.push({name:prefix+'body parts',mesh:index,skin:mapped.skin})
     j.scenes[j.scene||0].nodes.push(node)
   }
   if(swapHair){
-    const mapped=remapMesh(2,s.nodes[sourceHair].skin),index=j.meshes.length
-    j.meshes.push({name:'MW Shino long hair',primitives:s.meshes[2].primitives.map(mapped.primitive)})
+    const mapped=remapMesh(donorHairMesh,s.nodes[sourceHair].skin),index=j.meshes.length
+    j.meshes.push({name:prefix+(male?'side swept hair':'long hair'),primitives:s.meshes[donorHairMesh].primitives.map(mapped.primitive)})
     j.nodes[targetHair].mesh=index;j.nodes[targetHair].skin=mapped.skin
   }
   const pad=(4-length%4)%4

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [development/astra-native]
-    paths: ['.github/workflows/creator-preview.yml', 'runtime/src/creator*.js', 'runtime/src/dynamics.js', 'runtime/src/assets.js', 'runtime/src/app.css', 'runtime/creator-asset-build.mjs', 'runtime/assets/**', 'runtime/tests/creator*', 'runtime/package*.json']
+    paths: ['.github/workflows/creator-preview.yml', 'runtime/src/creator*.js', 'runtime/src/dynamics.js', 'runtime/src/assets.js', 'runtime/src/app.css', 'runtime/creator-asset-build.mjs', 'runtime/creator-donor-build.mjs', 'runtime/assets/**', 'runtime/tests/creator*', 'runtime/package*.json']
 permissions:
   contents: read
 jobs:
@@ -143,10 +143,25 @@ jobs:
             await field('edit-authoredBottom').evaluate(e=>{e.value='#759cb5';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await ready();await field('full').evaluate(e=>e.click());await shot('male-colored')
             await field('full').evaluate(e=>e.click());await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('male-dance')
+            // Independently exchange the male hairstyle and hoodie.
+            await field('pose').selectOption('idle');await field('tab-base').evaluate(e=>e.click())
+            await field('preset-8').evaluate(e=>e.click());await ready()
+            await field('tab-hair').evaluate(e=>e.click());await swap('authoredMaleHair-1')
+            await field('full').evaluate(e=>e.click());await shot('male-swap-hair-front');await turn();await shot('male-swap-hair-side')
+            await field('closeup').evaluate(e=>e.click());await shot('male-swap-hair-face')
+            await swap('authoredMaleHair-0')
+            await field('tab-outfit').evaluate(e=>e.click());await swap('authoredMaleOutfit-1')
+            await field('full').evaluate(e=>e.click());await shot('male-swap-outfit-front');await turn();await shot('male-swap-outfit-side');await turn();await shot('male-swap-outfit-back')
+            await field('tab-hair').evaluate(e=>e.click());await swap('authoredMaleHair-1')
+            await field('full').evaluate(e=>e.click());await shot('male-swap-both-front')
+            await field('pose').selectOption('sit');await p.waitForTimeout(800);await turn();await shot('male-swap-both-sit-side')
+            await field('full').evaluate(e=>e.click());await field('pose').selectOption('dance');await p.waitForTimeout(600);await shot('male-swap-both-dance')
             await field('keep').evaluate(e=>e.click());await field('name').fill('CC0 test');await field('save').evaluate(e=>e.click())
             await field('export').evaluate(e=>e.click())
             await p.waitForFunction(()=>window.sent?.type==='export')
             assert.equal(await p.evaluate(()=>atob(window.sent.base64.slice(0,8)).slice(0,4)),'glTF')
+            const meta=await p.evaluate(()=>{const head=atob(window.sent.base64.slice(0,24));const size=head.charCodeAt(12)|head.charCodeAt(13)<<8|head.charCodeAt(14)<<16|head.charCodeAt(15)<<24;const binary=atob(window.sent.base64.slice(0,Math.ceil((20+size)/3)*4));return JSON.parse(new TextDecoder().decode(Uint8Array.from(binary.slice(20,20+size),c=>c.charCodeAt(0)))).extensions.VRM.meta})
+            assert.equal(meta.licenseName,'CC0');assert.match(meta.reference,/HairSample_Male/)
             assert.deepEqual(errors,[])
           }finally{await browser.close()}
           JS

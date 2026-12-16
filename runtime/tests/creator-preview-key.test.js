@@ -37,3 +37,15 @@ test('new authored facial, tint and long hair settings invalidate only applicabl
   assert.equal(settings({}).authoredBottomMode,0)
   assert.equal(settings({}).authoredSkin,'#ffffff')
 })
+
+test('male part replacement reloads male previews and preserves old part defaults',()=>{
+  const male=settings({assetBase:2}),female=settings({assetBase:1})
+  for(const k of ['authoredMaleHair','authoredMaleOutfit']){
+    assert.equal(male[k],0)
+    assert.notEqual(key(male),key({...male,[k]:1}))
+    assert.equal(key(female),key({...female,[k]:1}))
+  }
+  const old=settings({assetBase:2,authoredHair:1,authoredOutfit:1})
+  assert.equal(old.authoredMaleHair,0);assert.equal(old.authoredMaleOutfit,0)
+  assert.equal(key(male),key(old))
+})
