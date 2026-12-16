@@ -37,9 +37,12 @@
 - assets.js で身長を1に正規化する一方、three-vrm v3.4.2 の VRMSpringBoneColliderShapeSphere と VRMSpringBoneJoint は半径を世界座標の距離として直接使用。creator-spring-scale.js で編集済みCC0 VRM 0の球とジョイントだけ、初期化・リサイズ等のreset時に元半径×ワールド倍率を適用。ファイル出力値は維持。描画CIに交換後の顔の前・側面を追加。
 - Nodeの新規テスト2件と変更JSの構文確認に成功。push CIの結果は下記参照。
 
+- [2ebec02](https://github.com/ifromjapan2002-debug/memewalker/commit/2ebec02c724cbaf4733e01010d16df4856f4cc25) の [Native](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49685953961) は runtime 125/125・build、browser、Android APK/検査成功。[ios](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49685953961/job/153047653763) は記録時queued。Native全体の成功は未確認。直前の8474c22と7b64cc0でもiosはcancelled。記録のみのコミットはCIを省略。
+- [描画](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49685954322) 成功。8474c22と比較し、短髪・交換ロングの水平に飛び出す前髪が解消。交換後の顔正面・側面では前髪が額に沿い、側頭部に細い遊び毛が残る。交換立位・ダンスと男性正面の表示を確認。着席背面の裾の広がりは縮小するも、横から見ると前裾が太腿に沿わない。静止画像だけでは動作中の貫通は判定できない。
+
 ## 未解決と次回の作業（順序）
-1. この変更のpush CIは未確定。Native全ジョブ（特にios）と描画を確認し、失敗時は該当ログから修正。
-2. 8474c22と新しい着席・立位・ダンス画像を比較。髪の突出が残れば物理OFFと近接画像を比較。
+1. 2ebec02の上記iosジョブを最初に確認。再びcancelledならrunnerの割当・ワークフローの同時実行設定とログ有無を調べる。
+2. 着席時の前裾を優先。元衣装・交換衣装の前側スカートボーンと頂点ウェイトを確認し、物理ON/OFF・座位移行中も比較。立位とダンスを維持し、半径だけで解決しようとしない。
 3. `runtime/src/creator-authored-parts.js` の衣装フィット・必要なら肌の被覆境界の修正。女性の交換機能を維持し、男性の独立交換は適合するCC0ドナーと検証方法を確保してから着手する。
 4. 実機でメモリ・ロード時間・フレームレート・AR/外部PMX/VRM/VMD/VRMA/複数キャラの回帰を確認する。CIは実機試験の代替ではない。
 
