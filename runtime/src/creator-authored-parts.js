@@ -125,7 +125,7 @@ export function composeAuthoredParts(j,bin,s,sbin,d){
     for(const key of Object.keys(vrm.textureProperties||{}))if(vrm.textureProperties[key]>=0)vrm.textureProperties[key]=copyTexture(vrm.textureProperties[key])
     const index=j.materials.length;j.materials.push(m);j.extensions.VRM.materialProperties.push(vrm)
     const key=id===14||id===15?'hair':id===10||id===12?'jacketColor':id===11?'trim':null
-    if(key)materialTint(j,index,key,d)
+    if(key&&!(id===12&&d.authoredBottomMode===1))materialTint(j,index,key,d)
     return index
   })
   function newAccessor(a,bytes,target,overrides={}){

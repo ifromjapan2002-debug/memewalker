@@ -1,4 +1,5 @@
 import {composeAuthoredParts} from './creator-authored-parts.js'
+import {sculptAuthoredFace} from './creator-authored-face.js'
 // Direct editing of the pinned CC0 beta VRM. No mesh regeneration.
 // The source is bundled at build time; no runtime network requests.
 const sources=new Map()
@@ -35,8 +36,8 @@ const neutral={hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff
 // chains by their root, not individual vertices, so neighboring strands
 // retain their original topology and attachment to the scalp.
 const hairRegions={fringeLength:[17,20,23,34,37,40,43],sideLength:[26,30,46,58],backLength:[49,52,55]}
-function editHairLength(j,bin,d){
-  const factors=Object.fromEntries(Object.keys(hairRegions).map(k=>[k,1+Math.max(-30,Math.min(30,(d[k]??100)-100))*.005]))
+function editHairLength(j,bin,d,regions=hairRegions){
+  const factors=Object.fromEntries(Object.keys(regions).map(k=>[k,1+Math.max(-30,Math.min(30,(d[k]??100)-100))*.005]))
   if(Object.values(factors).every(f=>f===1))return
   const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
   const accessor=(id,type,component,bytes)=>{
@@ -46,18 +47,26 @@ function editHairLength(j,bin,d){
   }
   const skin=j.skins[j.nodes[132].skin],ib=accessor(skin.inverseBindMatrices,'MAT4',5126,64)
   const changes=new Map()
+  const parent=new Map()
+  j.nodes.forEach((node,id)=>(node.children||[]).forEach(child=>parent.set(child,id)))
+  function globalY(id){
+    let y=0
+    for(let at=id;at!==undefined;at=parent.get(at))y+=j.nodes[at].translation?.[1]||0
+    return y
+  }
+  const isHair=id=>/^(?:MW Shino )?HairJoint-/.test(j.nodes[id].name)
   // Mesh nodes and the pinned skeleton use identity rotation and scale.
   // The inverse-bind translation therefore gives the original root height.
-  for(const [key,roots] of Object.entries(hairRegions)){
+  for(const [key,roots] of Object.entries(regions)){
     const factor=factors[key]
     if(factor===1)continue
     for(const root of roots){
       const index=skin.joints.indexOf(root)
-      if(index<0||!j.nodes[root].name.startsWith('HairJoint-'))throw Error('Unexpected hair rig')
-      const pivot=-view.getFloat32(ib.start+index*ib.stride+52,true)
+      if(!isHair(root))throw Error('Unexpected hair rig')
+      const pivot=index<0?globalY(root):-view.getFloat32(ib.start+index*ib.stride+52,true)
       const walk=(id,delta,first)=>{
         const node=j.nodes[id],t=node.translation
-        if(!node.name.startsWith('HairJoint-')||!t)throw Error('Unexpected hair chain')
+        if(!isHair(id)||!t)throw Error('Unexpected hair chain')
         const dy=first?0:t[1]*(factor-1)
         if(!first)node.translation=[t[0],t[1]+dy,t[2]]
         const total=delta+dy
@@ -67,7 +76,7 @@ function editHairLength(j,bin,d){
       walk(root,0,true)
     }
   }
-  const mesh=j.meshes[2],attrs=mesh.primitives[0].attributes
+  const mesh=j.meshes[j.nodes[132].mesh],attrs=mesh.primitives[0].attributes
   if(mesh.primitives.some(p=>['POSITION','NORMAL','JOINTS_0','WEIGHTS_0'].some(k=>p.attributes[k]!==attrs[k])))throw Error('Unexpected hair topology')
   const pos=accessor(attrs.POSITION,'VEC3',5126,12),norm=accessor(attrs.NORMAL,'VEC3',5126,12)
   const joints=accessor(attrs.JOINTS_0,'VEC4',5123,8),weights=accessor(attrs.WEIGHTS_0,'VEC4',5126,16)
@@ -159,6 +168,7 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
     for(const id of positions)edit(id)
     for(const [id,unit] of normals)edit(id,true,unit)
   }
+  sculptAuthoredFace(j,bin,d)
   if(!male&&!d.authoredHair)editHairLength(j,bin,d)
   // Preserve the original textures and MToon settings, tint only selected
   // materials. White means no tint. The source's second hair material is
@@ -167,6 +177,7 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
     if(!d[key]||d[key]===neutral[key])continue
     const c=rgb(d[key])
     for(const id of ids){
+      if(id===12&&d.authoredBottomMode===1)continue
       const m=j.materials[id],p=vrm.materialProperties[id],v=p.vectorProperties
       const old=v._Color||[1,1,1,1],oldShade=v._ShadeColor||[1,1,1,1]
       v._Color=[...c,old[3]]
@@ -180,7 +191,28 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
     if(donor.doc.extensions.VRM.meta.title!=='Sendagaya Shino')throw Error('Unexpected part donor')
     bin=composeAuthoredParts(j,bin,donor.doc,donor.bin,d)
   }
-  if(sourceTitle==='Sendagaya Shibu')fitAuthoredSkirt(j)
+  if(sourceTitle==='Sendagaya Shibu'){
+    if(d.authoredHair===1&&(d.authoredLongLength??100)!==100){
+      const head=vrm.humanoid.humanBones.find(b=>b.bone==='head').node
+      const roots=(j.nodes[head].children||[]).filter(i=>j.nodes[i].name.startsWith('MW Shino HairJoint-'))
+      if(!roots.length)throw Error('Missing long hair roots')
+      editHairLength(j,bin,d,{authoredLongLength:roots})
+    }
+    fitAuthoredSkirt(j)
+  }
+  // Independent, neutral-by-default tints. Apply after transplantation so
+  // copied donor materials receive the same colors. White preserves textures.
+  for(const [key,pattern] of [['authoredSkin',/_SKIN$/i],['authoredBottom',/_Bottoms_.*_CLOTH/i],['authoredShoes',/_Shoes_.*_CLOTH/i]]){
+    if(key==='authoredBottom'&&d.authoredBottomMode!==1||!d[key]||d[key]==='#ffffff')continue
+    const c=rgb(d[key])
+    j.materials.forEach((m,id)=>{
+      if(!pattern.test(m.name))return
+      const v=vrm.materialProperties[id].vectorProperties,old=v._Color||[1,1,1,1],shade=v._ShadeColor||[1,1,1,1]
+      v._Color=[...c,old[3]]
+      v._ShadeColor=[...c.map((x,i)=>x*shade[i]),shade[3]]
+      m.pbrMetallicRoughness.baseColorFactor=[...c,old[3]]
+    })
+  }
   // A shared scene wrapper scales the entire skeleton and its meshes
   // together, preserving skin-space relationships.
   const scale=(d.height??(male?192:162))/100/(male?1.92155373:1.615961288831)

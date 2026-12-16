@@ -201,3 +201,60 @@ test('malformed authored GLB headers and JSON fail before mesh editing',()=>{
   assert.throws(()=>editAuthoredBase(d,authoredDonorBytes()),/Part donor cannot be edited as a base/)
   assert.equal(parseAuthored(source).doc.extensions.VRM.meta.title,'Sendagaya Shibu')
 })
+
+test('female and male face sculpting edits real positions and expression deltas without altering rig or textures',()=>{
+  for(const [source,style] of [[authoredBytes(),d],[authoredMaleBytes(),presets[8][1]]]){
+    const {doc:a,bin:ab}=parseAuthored(source)
+    const before=parseAuthored(editAuthoredBase(style,source),true)
+    const bytes=(j,bin,id)=>{const v=j.bufferViews[j.accessors[id].bufferView];return bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength)}
+    const p=a.meshes[0].primitives[0]
+    const variants=[]
+    for(const key of ['jaw','nose','lips']){
+      const {doc:b,bin:bb}=parseAuthored(editAuthoredBase({...style,[key]:75},source),true)
+      assert.deepEqual(b.meshes,a.meshes)
+      assert.deepEqual(b.skins,a.skins)
+      assert.deepEqual(b.extensions.VRM.blendShapeMaster,a.extensions.VRM.blendShapeMaster)
+      assert.deepEqual(b.extensions.VRM.humanoid,a.extensions.VRM.humanoid)
+      const next=bytes(b,bb,p.attributes.POSITION)
+      assert.notDeepEqual(next,bytes(a,ab,p.attributes.POSITION),key)
+      variants.push(next)
+      assert.ok(p.targets.some(t=>!Buffer.from(bytes(b,bb,t.POSITION)).equals(Buffer.from(bytes(a,ab,t.POSITION)))))
+      for(const id of [p.attributes.POSITION,p.attributes.NORMAL,...p.targets.flatMap(t=>[t.POSITION,t.NORMAL])].filter(i=>i!==undefined)){
+        const v=bytes(b,bb,id),f=new DataView(v.buffer,v.byteOffset,v.byteLength)
+        for(let i=0;i<v.length;i+=4)assert.ok(Number.isFinite(f.getFloat32(i,true)))
+      }
+      for(const m of a.meshes)for(const p of m.primitives)for(const id of [p.indices,p.attributes.JOINTS_0,p.attributes.WEIGHTS_0,p.attributes.TEXCOORD_0])
+        if(id!==undefined)assert.deepEqual(bytes(b,bb,id),bytes(a,ab,id))
+    }
+    assert.notDeepEqual(variants[0],variants[1]);assert.notDeepEqual(variants[1],variants[2])
+    assert.deepEqual(before.doc.meshes,a.meshes)
+  }
+})
+test('independent skin, bottom and shoe tint preserves prior coupled clothing defaults',()=>{
+  setAuthoredBase(authoredDonorBytes(),3)
+  for(const [source,style] of [[authoredBytes(),d],[authoredMaleBytes(),presets[8][1]],[authoredBytes(),{...d,authoredOutfit:1}]]){
+    const {doc:j}=parseAuthored(editAuthoredBase({...style,jacketColor:'#8899aa',authoredBottomMode:1,authoredBottom:'#c0a080',authoredShoes:'#997755',authoredSkin:'#ffe0c0'},source),true)
+    const active=new Set(j.nodes.filter(n=>n.mesh!==undefined).flatMap(n=>j.meshes[n.mesh].primitives.map(p=>p.material)))
+    for(const [re,c] of [[/_SKIN$/i,[255,224,192]],[/_Bottoms_.*_CLOTH/i,[192,160,128]],[/_Shoes_.*_CLOTH/i,[153,119,85]]]){
+      const materials=j.materials.filter((m,i)=>active.has(i)&&re.test(m.name))
+      assert.ok(materials.length,re.toString())
+      for(const m of materials)assert.deepEqual(m.pbrMetallicRoughness.baseColorFactor.slice(0,3),c.map(x=>x/255))
+    }
+    const {doc:old}=parseAuthored(editAuthoredBase({...style,jacketColor:'#8899aa'},source),true)
+    assert.deepEqual(old.materials[12].pbrMetallicRoughness.baseColorFactor.slice(0,3),[136/255,153/255,170/255])
+  }
+})
+test('donor long hair length changes grafted bones and vertices while preserving face and outfit',()=>{
+  setAuthoredBase(authoredDonorBytes(),3)
+  const a=parseAuthored(editAuthoredBase({...d,authoredHair:1},source),true)
+  const b=parseAuthored(editAuthoredBase({...d,authoredHair:1,authoredLongLength:125},source),true)
+  const node=a.doc.nodes.findIndex(n=>a.doc.meshes[n.mesh]?.name==='MW Shino long hair')
+  assert.ok(node>=0)
+  const id=a.doc.meshes[a.doc.nodes[node].mesh].primitives[0].attributes.POSITION
+  const get=({doc,bin})=>{const v=doc.bufferViews[doc.accessors[id].bufferView];return bin.subarray(v.byteOffset,v.byteOffset+v.byteLength)}
+  assert.notDeepEqual(get(a),get(b))
+  assert.deepEqual(a.doc.meshes,b.doc.meshes)
+  const changed=a.doc.nodes.filter((n,i)=>JSON.stringify(n)!==JSON.stringify(b.doc.nodes[i]))
+  assert.ok(changed.length>0&&changed.every(n=>n.name.startsWith('MW Shino HairJoint-')))
+  assert.deepEqual(a.doc.extensions.VRM.blendShapeMaster,b.doc.extensions.VRM.blendShapeMaster)
+})

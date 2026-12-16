@@ -1,6 +1,7 @@
 // Original temporary modular avatar. All lengths are fractions of standing
 // height until serialization. Part numbers are append-only per category.
 export const parts = {
+  authoredBottomMode:['上衣と同じ','個別指定'],
   authoredHair:['元のボブ','ロング（CC0）'],
   authoredOutfit:['元の衣装','別衣装（CC0）'],
   bodyProfile:['従来','自然な人体','一体型','独立素体'],
@@ -16,7 +17,7 @@ export const parts = {
   makeup:['なし','チーク','そばかす','リップ']
 }
 export const bounds = {
-  height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
+  authoredLongLength:[75,125,1],height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
   faceShape:[-100,100,1],fringeLength:[80,120,1],sideLength:[75,130,1],backLength:[70,130,1],backVolume:[85,120,1],skirtLength:[100,125,1],
   arms:[85,115,1], legs:[88,112,1], build:[78,125,1],
   chestFit:[88,112,1],waistFit:[85,115,1],hipFit:[88,115,1],
@@ -24,6 +25,9 @@ export const bounds = {
   angle:[-100,100,1], nose:[-100,100,1], lips:[-100,100,1], brows:[-100,100,1], ears:[-100,100,1]
 }
 export const colors = {
+  authoredSkin:['#ffffff','#ffdfce','#e8bd9d','#bb886a','#8b604d','#63463a'],
+  authoredBottom:['#ffffff','#b96a6c','#759cb5','#b7a18a','#55456b','#333333'],
+  authoredShoes:['#ffffff','#b9a58c','#d3a2a9','#668dba','#454555','#333333'],
   skin:['#ffdcbb','#ecb993','#f8cfaf','#d49369','#ae7657','#885745','#633e35'],
   hair:['#303050','#623453','#ada0c6','#f5b877','#287482','#aa543b','#302520'],
   iris:['#219ea3','#9071c9','#6a9b57','#266abc','#be7b36','#754339','#f35e6f'],
@@ -31,6 +35,7 @@ export const colors = {
   trim:['#ffbf5e','#c6faef','#ff876d','#88c4ee','#ffb8c3','#98e49b','#efefea']
 }
 export const defaults = {
+  authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
   height:158,heads:4.8,shoulders:100,arms:100,legs:100,build:100,
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,

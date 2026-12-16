@@ -14,6 +14,7 @@ const groups={
   records:['保存',[]]
 }
 const names={
+  authoredLongLength:'ロング全体の長さ',authoredSkin:'肌の色調',authoredBottomMode:'ボトムスの色',authoredBottom:'ボトムスの色調',authoredShoes:'靴の色調',
   authoredHair:'実メッシュ髪型',authoredOutfit:'実メッシュ衣装',
   faceBasis:'基準形状（独立素体）',faceShape:'卵型 ↔ 丸型（基準メッシュ）',
   fringeLength:'前髪の長さ（独立素体）',sideLength:'横髪の長さ（独立素体・ショート/毛束）',backLength:'後ろ髪の長さ（独立素体・ロング）',backVolume:'後ろ髪の広がり（独立素体・ロング）',skirtLength:'スカート丈（独立素体）',
@@ -133,6 +134,8 @@ export async function openCreator({count=1,target=0}={}){
       const input=el('edit-'+k)
       if(input)input.disabled=current.assetBase===1&&current.authoredHair===1
     }
+    const long=el('edit-authoredLongLength')
+    if(long)long.disabled=current.authoredHair!==1
     viewer.update(current)
     el('random').disabled=current.assetBase!==0
     if(tab==='base')for(const [i,[,preset]] of presets.entries()){
@@ -269,14 +272,14 @@ export async function openCreator({count=1,target=0}={}){
     editor.replaceChildren()
     for(const b of tabs.children)b.setAttribute('aria-current',b.id==='tab-'+tab)
     if(key==='base'){
-      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>CC0 実メッシュは旧ベータ版サンプル由来の試作です（VRM 0.x）。独自生成プリセットは VRM 1.0。ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p>'
+      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>CC0 実メッシュは旧ベータ版サンプル由来の試作です（VRM 0.x）。独自生成プリセットは VRM 1.0。ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p><details><summary>同梱モデルの素材と利用条件</summary><p>旧ベータ版で個別にCC0公開された Sendagaya Shibu、Sendagaya Shino、Sakurada Fumiriya（pixiv Inc.）を使用。CC0の範囲で改変・商用利用・再配布が可能です。VRoid公式アプリや提携製品ではありません。</p><p>外部から読み込んだモデルやモーションの利用条件は素材ごとに異なります。</p></details>'
       presets.forEach(([name,d],i)=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
     }else if(key==='records')showLibrary()
     else if(session.style.assetBase!==0){
       const male=session.style.assetBase===2
-      const available={face:['width'],color:['iris'],hair:male?['hair']:['authoredHair','fringeLength','sideLength','backLength','hair'],figure:['height'],outfit:male?['jacketColor','trim']:['authoredOutfit','jacketColor','trim']}
+      const available={face:['width','jaw','nose','lips'],color:['authoredSkin','iris'],hair:male?['hair']:['authoredHair','fringeLength','sideLength','backLength','authoredLongLength','hair'],figure:['height'],outfit:male?['jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']:['authoredOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']}
       const note=document.createElement('p')
-      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。髪型・衣装の独立交換は未対応です。色は元のテクスチャへの色調調整です。':'CC0 実メッシュ試作：髪型・衣装を独立交換できます。長さ調整は元のボブ専用です。別パーツは骨格に合わせた試験的フィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。'
+      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。髪型・衣装の独立交換は未対応です。色は元のテクスチャへの色調調整です。白は元の色を保ちます。':'CC0 実メッシュ試作：髪型・衣装を独立交換できます。ボブは部位別、ロングは全体の長さを調整できます。別パーツは骨格に合わせた試験的フィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。白は元の色を保ちます。'
       editor.append(note)
       for(const k of available[key]||[])field(k)
     }else for(const k of groups[key][1])field(k)
