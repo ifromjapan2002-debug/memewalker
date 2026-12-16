@@ -54,6 +54,19 @@ jobs:
               assert.deepEqual(state,{selected:'true',loading:true},id+' must rebuild the preview')
               await ready()
             }
+            async function eyes(values){
+              const loading=await p.evaluate(values=>{
+                const root=document.querySelector('#avatar-creator div').shadowRoot
+                for(const [id,value] of Object.entries(values)){
+                  const e=root.querySelector('#edit-'+id)
+                  if(!e)throw Error('Missing eye slider: '+id)
+                  e.value=value;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))
+                }
+                return root.querySelector('#apply').disabled
+              },values)
+              assert.equal(loading,true,'authored eyes must rebuild the preview')
+              await ready()
+            }
             await ready()
             await field('preset-4').evaluate(e=>e.click())
             await ready()
@@ -101,6 +114,8 @@ jobs:
             await field('edit-nose').evaluate(e=>{e.value=65;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await field('edit-lips').evaluate(e=>{e.value=-65;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await ready();await shot('authored-sculpted-face')
+            await eyes({authoredEyeWidth:80,authoredEyeHeight:100,authoredEyeTilt:70});await shot('authored-eyes-open')
+            await field('emotion').selectOption('blink');await p.waitForTimeout(300);await shot('authored-eyes-blink')
             await field('emotion').selectOption('happy');await p.waitForTimeout(300);await shot('authored-sculpted-smile')
             await field('emotion').selectOption('')
             await field('tab-hair').evaluate(e=>e.click())
@@ -136,6 +151,9 @@ jobs:
             await field('edit-jaw').evaluate(e=>{e.value=-75;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await field('edit-nose').evaluate(e=>{e.value=-70;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await ready();await shot('male-sculpted-face')
+            await eyes({authoredEyeWidth:-70,authoredEyeHeight:-100,authoredEyeTilt:-80});await shot('male-eyes-open')
+            await field('emotion').selectOption('blink');await p.waitForTimeout(300);await shot('male-eyes-blink')
+            await field('emotion').selectOption('')
             await field('tab-color').evaluate(e=>e.click())
             await field('edit-authoredSkin').evaluate(e=>{e.value='#e8bd9d';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})
             await field('tab-outfit').evaluate(e=>e.click())

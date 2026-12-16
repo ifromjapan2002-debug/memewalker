@@ -51,11 +51,16 @@
 - pixiv公式の旧ベータCC0一覧で HairSample_Male を確認。固定mirrorの実ファイル（18,481,892 bytes、Git blob 46e8c583ce5df3b8ee167141b59ba3ad583a2687）を取得し、内部metaのCC0・商用Allowを照合。詳細な出典は CreatorAnatomy.md に記録。
 - 元のFumiriyaの顔・人体・人型骨格・表情を保ち、流し髪（8つのSpring Boneグループ）とパーカー・パンツ・靴（フードと紐の2つのSpring Boneグループ）を独立交換する。旧男女の設定・保存を維持するため男性専用設定IDを追加。衣装は骨格位置でフィットさせる試作。
 - creator-donor-build.mjs で不要な顔/肌/画像を省き、同梱用男性ドナーを18.48MB→5.02MBに削減。全3パターンの出力が元ドナーを使用した場合とバイト単位で同一。新規依存・有料素材なし、アプリ内出典表示更新。素材のCC0は商標等や配布条件全般を保証しないため引き続き確認する。
-- ローカルの関連テスト6件・構文確認成功。初回 [a116995](https://github.com/ifromjapan2002-debug/memewalker/commit/a116995ee2a64062b493160df91058628940dc43) の [Native](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49692916326) は132/132・build・browser・Android APK・iOSすべて成功、[描画](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49692916344) も成功。しかし実画像でパンツ前面と側面の大きな肌貫通を発見（立位・着席・ダンス）。髪は顔正面で自然な毛束を確認。衣装交換時のみ、腰位置+10cmより下の被覆肌三角形を非描画にし、脚・足の貫通を抑制する。顔・手・首・上半身・肌UV/素材/骨格/ウェイト・衣装形状を維持。関連2テスト成功。修正115305bのNativeは旧テスト側のassert（肌プリミティブ完全一致）で失敗。テストを本来の `creator-authored.test.js` へ統合した [2848691](https://github.com/ifromjapan2002-debug/memewalker/commit/2848691bd7d164dbd3c1863bd5b788b5609dba73) の [Native](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49694586990) は132/132テスト・build・browser・Android・iOSすべて成功。修正後の [描画](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49694586996) は現時点で実行中、目視再評価は未完了。
+- ローカルの関連テスト6件・構文確認成功。初回 [a116995](https://github.com/ifromjapan2002-debug/memewalker/commit/a116995ee2a64062b493160df91058628940dc43) の [Native](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49692916326) は132/132・build・browser・Android APK・iOSすべて成功、[描画](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49692916344) も成功。しかし実画像でパンツ前面と側面の大きな肌貫通を発見（立位・着席・ダンス）。髪は顔正面で自然な毛束を確認。衣装交換時のみ、腰位置+10cmより下の被覆肌三角形を非描画にし、脚・足の貫通を抑制する。顔・手・首・上半身・肌UV/素材/骨格/ウェイト・衣装形状を維持。関連2テスト成功。修正115305bのNativeは旧テスト側のassert（肌プリミティブ完全一致）で失敗。テストを本来の `creator-authored.test.js` へ統合した [2848691](https://github.com/ifromjapan2002-debug/memewalker/commit/2848691bd7d164dbd3c1863bd5b788b5609dba73) の [Native](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49694586990) は132/132テスト・build・browser・Android・iOSすべて成功。修正後の [描画](https://github.com/ifromjapan2002-debug/memewalker/actions/runs/49694586996) も成功を確認。立位前・側・背、着席側面、ダンスで脚・太腿の大きな肌貫通は解消。流し髪の顔画像も確認。一部ポーズでは袖や裾の細かな接触・動作中の貫通は未検証。
+
+## 2026-12-16 男女の目の実メッシュ編集
+- 既存CC0 Shibu/Fumiriyaの白目材質から左右別の中心・範囲を測定。目の横幅（最大約±14%の局所変形）、縦幅（±20%）、目尻の角度（外向きYシア）を独立操作可能にする。目・まぶた・周辺の皮膚・表情形状に連続した変形を適用。中心線やこめかみへ向けて減衰し、目の回転骨・UV・テクスチャ・ウェイト・他メッシュは保持。新規素材・依存・有料APIなし。眼球の動作中の厳密な一致は未確認。
+- 新しい authoredEyeWidth / authoredEyeHeight / authoredEyeTilt を既定値0で追加。従来生成モデルの目の設定・古い保存データ・プリセットを維持。著作済みVRMだけ再読込し、保存・Undoに対応。男女実ファイルで各設定の正負と3軸8極端組合せ、既存顔設定との組合せ、表情デルタ・骨格・他メッシュ保持をローカルテスト。描画CIに男女の目編集・閉眼を追加。
+- push CI結果は未確認。
 
 ## 未解決と次回の作業（順序）
-1. 次回の最新HEADとCIを確認。男性衣装の貫通修正後の描画CI・画像（立位前/側/背、着席、ダンス）を確認。残る肌貫通や隙間があれば原因を修正。記録のみのコミットは [skip ci] を利用。
-2. キャラ作成の自由度を優先し、次に男女の目・体型の編集と髪型・衣装の種類の拡充（適合CC0または自作のみ）を設計する。着席時の前裾も継続。元衣装・交換衣装の前側スカートボーンと頂点ウェイトを確認し、物理ON/OFF・座位移行中も比較。立位とダンスを維持し、半径だけで解決しようとしない。
+1. 次回の最新HEADとCIを確認。今回の目編集のCIと描画（開眼・閉眼）を確認。眼の輪郭の隙間、目線・瞬き・表情変化との整合を点検。記録のみのコミットは [skip ci] を利用。
+2. キャラ作成の自由度を優先し、次に男女の体型の編集と髪型・衣装の種類の拡充（適合CC0または自作のみ）を設計する。着席時の前裾も継続。元衣装・交換衣装の前側スカートボーンと頂点ウェイトを確認し、物理ON/OFF・座位移行中も比較。立位とダンスを維持し、半径だけで解決しようとしない。
 3. `runtime/src/creator-authored-parts.js` の衣装フィット・必要なら肌の被覆境界の修正。男女の交換機能を維持し、女性・男性の衣装フィットと身体露出を確認する。
 4. 実機でメモリ・ロード時間・フレームレート・AR/外部PMX/VRM/VMD/VRMA/複数キャラの回帰を確認する。CIは実機試験の代替ではない。
 

@@ -1,7 +1,8 @@
 // Deform the actual authored facial vertices, including expression targets.
 // Mouth and eye landmarks are measured from the pinned mesh's material
-// primitives. Keep the scalp, eyes, ear region and neck seam outside the
-// main deformation envelopes. Coordinates and weights use the original rig.
+// primitives. Lower-face edits taper away from the eyes; explicit eye
+// edits taper away from the bridge, temple, scalp and neck. The original
+// rig, UVs and skin weights remain intact.
 const clamp=x=>Math.max(0,Math.min(1,x))
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)}
 const signed=x=>Math.max(-1,Math.min(1,(x||0)/100))
@@ -13,7 +14,9 @@ const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0)
 
 export function sculptAuthoredFace(j,bin,d){
   const jaw=signed(d.jaw),mouth=signed(d.lips),nose=signed(d.nose)
-  if(!jaw&&!mouth&&!nose)return
+  const eyeWidth=signed(d.authoredEyeWidth),eyeHeight=signed(d.authoredEyeHeight),eyeTilt=signed(d.authoredEyeTilt)
+  const editEyes=!!(eyeWidth||eyeHeight||eyeTilt)
+  if(!jaw&&!mouth&&!nose&&!editEyes)return
   const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
   function access(id,type,components,bytes){
     const a=j.accessors[id],b=j.bufferViews[a.bufferView]
@@ -37,7 +40,7 @@ export function sculptAuthoredFace(j,bin,d){
   }
   const vec=id=>access(id,'VEC3',[5126],12)
   const pos=vec(attrs.POSITION),normal=vec(attrs.NORMAL),base=read3(pos),baseN=read3(normal)
-  function bounds(regex){
+  function bounds(regex,accept=()=>true){
     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity]
     let found=false
     for(const q of mesh.primitives){
@@ -47,6 +50,7 @@ export function sculptAuthoredFace(j,bin,d){
       for(let i=0;i<idx.a.count;i++){
         const at=idx.start+i*idx.stride,id=bytes===2?view.getUint16(at,true):view.getUint32(at,true)
         if(!base[id])throw Error('Invalid face index')
+        if(!accept(base[id]))continue
         for(let k=0;k<3;k++){min[k]=Math.min(min[k],base[id][k]);max[k]=Math.max(max[k],base[id][k])}
         found=true
       }
@@ -59,6 +63,30 @@ export function sculptAuthoredFace(j,bin,d){
   if(size<.015||size>.15)throw Error('Unexpected authored facial proportions')
   const halfMouth=(lip.max[0]-lip.min[0])/2
   const noseY=lip.center[1]+size*.63
+  // Each eye has its own measured centre and width; use one continuous
+  // field for sclera, iris, skin, line and expression vertices. The field
+  // has zero displacement at the bridge, temples and back of the head.
+  const eyes=editEyes?[-1,1].map(side=>{
+    const b=bounds(/EyeWhite/i,v=>side*(v[0]-midX)>0)
+    const halfX=(b.max[0]-b.min[0])/2,halfY=(b.max[1]-b.min[1])/2
+    const radiusX=Math.abs(b.center[0]-midX)*.98
+    if(halfX<.01||halfY<.005||radiusX<=halfX*1.1)throw Error('Unexpected eye landmark')
+    return {side,center:b.center,halfX,halfY,radiusX}
+  }):[]
+  function eyeEdit(v){
+    const [x,y,z]=v
+    let nx=x,ny=y
+    for(const {side,center,halfX,halfY,radiusX} of eyes){
+      const dx=x-center[0],dy=y-center[1]
+      const wx=smooth((radiusX-Math.abs(dx))/(radiusX-halfX*1.1))
+      const wy=smooth((halfY*2.9-Math.abs(dy))/(halfY*1.7))
+      const wz=smooth((front*(z-center[2])+size*.64)/(size*.36))
+      const w=wx*wy*wz
+      nx+=dx*eyeWidth*.14*w
+      ny+=(dy*eyeHeight*.20+dx*side*eyeTilt*.19)*w
+    }
+    return [nx,ny,z]
+  }
   // Surface fields taper smoothly so adjacent material primitives and
   // duplicate seam vertices receive precisely the same deformation.
   function deform(v){
@@ -67,7 +95,7 @@ export function sculptAuthoredFace(j,bin,d){
     const lower=smooth((eye.center[1]-y)/(size*.8))*smooth((y-(lip.center[1]-size*1.2))/(size*.6))*forward
     const mouthZone=smooth(1-Math.abs(y-lip.center[1])/(size*.65))*smooth(1-Math.abs(dx)/(halfMouth*3))*forward
     const noseZone=smooth(1-Math.abs(dx)/(size*.42))*smooth(1-Math.abs(y-noseY)/(size*.53))*forward
-    return [x+dx*(jaw*.23*lower+mouth*.38*mouthZone),y,z+front*nose*size*.18*noseZone]
+    return eyeEdit([x+dx*(jaw*.23*lower+mouth*.38*mouthZone),y,z+front*nose*size*.18*noseZone])
   }
   const changed=base.map(deform)
   // Columns of the Jacobian and cofactors for inverse-transpose normals.

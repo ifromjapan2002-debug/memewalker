@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {previewGeometryKey} from '../src/creator-state.js'
+import {previewGeometryKey,editSession,library} from '../src/creator-state.js'
 import {settings} from '../src/creator-parts.js'
 const features=['width','jaw','eyeSize','eyeSpace','angle','nose','lips','brows','ears']
 const key=d=>previewGeometryKey(d,features)
@@ -48,4 +48,34 @@ test('male part replacement reloads male previews and preserves old part default
   const old=settings({assetBase:2,authoredHair:1,authoredOutfit:1})
   assert.equal(old.authoredMaleHair,0);assert.equal(old.authoredMaleOutfit,0)
   assert.equal(key(male),key(old))
+})
+
+test('authored eye sliders have neutral legacy defaults and only reload authored bases',()=>{
+  for(const k of ['authoredEyeWidth','authoredEyeHeight','authoredEyeTilt']){
+    assert.equal(settings({})[k],0)
+    assert.equal(settings({[k]:1000})[k],100)
+    assert.equal(settings({[k]:-1000})[k],-100)
+    for(const assetBase of [0,1,2]){
+      const a=settings({assetBase}),b=settings({assetBase,[k]:75})
+      if(assetBase)assert.notEqual(key(a),key(b),k)
+      else assert.equal(key(a),key(b),k)
+    }
+  }
+})
+
+test('authored eye settings persist independently and undo to the previous shape',()=>{
+  const session=editSession({assetBase:2})
+  session.edit({authoredEyeWidth:60,authoredEyeHeight:-50,authoredEyeTilt:45})
+  const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)}
+  library(storage).save(null,'Eye edit',session.style)
+  const reopened=library(storage).records[0]
+  assert.equal(reopened.style.authoredEyeWidth,60)
+  assert.equal(reopened.style.authoredEyeHeight,-50)
+  assert.equal(reopened.style.authoredEyeTilt,45)
+  session.undo()
+  assert.equal(session.style.authoredEyeWidth,0)
+  assert.equal(session.style.authoredEyeHeight,0)
+  assert.equal(session.style.authoredEyeTilt,0)
+  session.load(reopened)
+  assert.equal(session.style.authoredEyeTilt,45)
 })

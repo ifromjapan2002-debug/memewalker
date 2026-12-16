@@ -346,3 +346,62 @@ test('male donor hair and hoodie interchange without replacing the original face
   }
 })
 
+
+test('authored eye width, height and tilt independently edit both eyelids with bounded extreme combinations',()=>{
+  for(const [source,style] of [[authoredBytes(),d],[authoredMaleBytes(),presets[8][1]]]){
+    const neutral=parseAuthored(editAuthoredBase(style,source),true)
+    const {doc:a,bin:ab}=neutral,mesh=a.meshes[0],p=mesh.primitives.find(p=>/EyeWhite/i.test(a.materials[p.material].name))
+    const read=(j,bin,id,components)=>{
+      const a=j.accessors[id],v=j.bufferViews[a.bufferView],view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
+      const bytes=a.componentType===5123?2:4,start=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||bytes*components
+      return Array.from({length:a.count},(_,i)=>Array.from({length:components},(_,k)=>{
+        const q=start+i*stride+k*bytes
+        return a.componentType===5126?view.getFloat32(q,true):bytes===2?view.getUint16(q,true):view.getUint32(q,true)
+      }))
+    }
+    const pos=state=>read(state.doc,state.bin,p.attributes.POSITION,3)
+    const before=pos(neutral),ids=[...new Set(read(a,ab,p.indices,1).flat())]
+    const sides=[-1,1].map(side=>ids.filter(i=>before[i][0]*side>0))
+    const extent=(vertices,ids,axis)=>Math.max(...ids.map(i=>vertices[i][axis]))-Math.min(...ids.map(i=>vertices[i][axis]))
+    const variant=patch=>parseAuthored(editAuthoredBase({...style,...patch},source),true)
+    const verify=state=>{
+      assert.deepEqual(state.doc.meshes,a.meshes)
+      assert.deepEqual(state.doc.nodes,a.nodes)
+      assert.deepEqual(state.doc.skins,a.skins)
+      assert.deepEqual(state.doc.images,a.images)
+      assert.deepEqual(state.doc.extensions.VRM.blendShapeMaster,a.extensions.VRM.blendShapeMaster)
+      for(const i of [1,2]){
+        const k=a.meshes[i].primitives[0].attributes.POSITION
+        assert.deepEqual(read(state.doc,state.bin,k,3),read(a,ab,k,3))
+      }
+      assert.ok(mesh.primitives[0].targets.some(t=>JSON.stringify(read(state.doc,state.bin,t.POSITION,3))!==JSON.stringify(read(a,ab,t.POSITION,3))))
+      assert.ok(pos(state).every(v=>v.every(Number.isFinite)))
+    }
+    for(const [key,axis] of [['authoredEyeWidth',0],['authoredEyeHeight',1]]){
+      const large=variant({[key]:100}),small=variant({[key]:-100})
+      verify(large);verify(small)
+      const lp=pos(large),sp=pos(small)
+      for(const side of sides){
+        const original=extent(before,side,axis)
+        assert.ok(extent(lp,side,axis)>original*1.08,key+' increase')
+        assert.ok(extent(sp,side,axis)<original*.92,key+' decrease')
+      }
+    }
+    const tilted=variant({authoredEyeTilt:100}),down=variant({authoredEyeTilt:-100})
+    verify(tilted);verify(down)
+    const up=pos(tilted),dn=pos(down)
+    for(const side of sides){
+      const sorted=side.slice().sort((i,j)=>Math.abs(before[i][0])-Math.abs(before[j][0]))
+      const inner=sorted[0],outer=sorted.at(-1)
+      const shear=arr=>(arr[outer][1]-before[outer][1])-(arr[inner][1]-before[inner][1])
+      assert.ok(shear(up)>.003)
+      assert.ok(shear(dn)<-.003)
+    }
+    for(const w of [-100,100])for(const h of [-100,100])for(const t of [-100,100]){
+      const state=variant({authoredEyeWidth:w,authoredEyeHeight:h,authoredEyeTilt:t})
+      assert.ok(pos(state).every(v=>v.every(Number.isFinite)))
+    }
+    for(const x of [-100,100])variant({width:x,jaw:x,lips:x,nose:x,authoredEyeWidth:x,authoredEyeHeight:x,authoredEyeTilt:x})
+    assert.deepEqual(editAuthoredBase({...style,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0},source),editAuthoredBase(style,source))
+  }
+})
