@@ -33,9 +33,9 @@ function front(x,y){
   return c+(f-c)*Math.sqrt(1-clamp(x/w,-.995,.995)**2)
 }
 
-export function shapeLongFringe(j,bin,strength=1){
-  const mesh=j.meshes.find(m=>m.name==='MW Shino long hair')
-  if(!mesh)return
+export function shapeHairProfile(j,bin,d){
+  if(!d.authoredFringe&&d.authoredHair!==3)return
+  const mesh=j.meshes.find(m=>m.name==='MW Shino long hair')||j.meshes[2]
   const v=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
   for(const id of new Set(mesh.primitives.map(p=>p.attributes.POSITION))){
     const a=j.accessors[id],b=j.bufferViews[a.bufferView],stride=b.byteStride||12,base=(b.byteOffset||0)+(a.byteOffset||0)
@@ -43,8 +43,16 @@ export function shapeLongFringe(j,bin,strength=1){
     for(let k=0;k<a.count;k++){
       const at=base+k*stride,p=[0,4,8].map(i=>v.getFloat32(at+i,true))
       const [x,y,z]=p
-      const w=smooth((-.047-z)/.044)*smooth((y-1.455)/.037)*smooth((1.574-y)/.050)
-      p[0]+=.012*w*strength;p[1]+=(.009+.019*clamp(x/.067,-1,1))*w*strength
+      const w=smooth((-.038-z)/.045)*smooth((y-1.446)/.037)*smooth((1.594-y)/.072)
+      if(d.authoredFringe===1){p[0]+=.016*w;p[1]+=(.008+.019*clamp(x/.067,-1,1))*w}
+      if(d.authoredFringe===2)p[1]+=(.006-.006*clamp(Math.abs(x)/.080))*w
+      if(d.authoredFringe===3){p[0]+=.009*Math.sin(x*88)*w;p[1]+=(.010+.010*Math.cos(x*71))*w}
+      if(d.authoredFringe===4)p[1]+=.026*w
+      if(d.authoredHair===3){
+        const wave=smooth((1.439-y)/.212)*smooth((z+.024)/.080)
+        p[0]+=.023*wave*Math.sin((y-1.077)*24+x*9)
+        p[2]+=.014*wave*Math.sin((y-1.077)*28-x*14)
+      }
       for(let i=0;i<3;i++){
         v.setFloat32(at+i*4,p[i],true)
         const f=v.getFloat32(at+i*4,true);lo[i]=Math.min(f,lo[i]);hi[i]=Math.max(f,hi[i])
@@ -73,6 +81,26 @@ export function heroineIrisPng(color){
   }
   return rgbaPng(width,height,rgba)
 }
+export function applyHeroineIris(j,bin,d){
+  const vrm=j.extensions.VRM
+  const png=heroineIrisPng(d.iris)
+  const length=bin.length,bufferView=j.bufferViews.length
+  j.bufferViews.push({buffer:0,byteOffset:length,byteLength:png.length})
+  const out=new Uint8Array(Math.ceil((length+png.length)/4)*4)
+  out.set(bin);out.set(png,length);j.buffers[0].byteLength=out.length
+  const image=j.images.length,texture=j.textures.length
+  j.images.push({name:'MW original mint iris',mimeType:'image/png',bufferView})
+  j.textures.push({source:image,sampler:j.textures[9].sampler})
+  const iris=j.materials.findIndex(m=>/EyeIris/i.test(m.name)),iv=vrm.materialProperties[iris]
+  const mat=j.materials[iris]
+  mat.pbrMetallicRoughness.baseColorTexture={index:texture}
+  mat.pbrMetallicRoughness.baseColorFactor=[1,1,1,1]
+  iv.textureProperties._MainTex=iv.textureProperties._ShadeTexture=texture
+  iv.vectorProperties._Color=[1,1,1,1];iv.vectorProperties._ShadeColor=[.94,.94,.94,1]
+  iv.vectorProperties._EmissionColor=[.04,.06,.05,1]
+  j.meshes[0].primitives=j.meshes[0].primitives.filter(p=>!/EyeHighlight/i.test(j.materials[p.material].name))
+  return out
+}
 function hairPoints(j,bin){
   const mesh=j.meshes.find(m=>m.name==='MW Shino long hair')||j.meshes[2]
   const ids=new Set(mesh.primitives.filter(p=>!/_HAIR_02$/i.test(j.materials[p.material].name)).map(p=>p.attributes.POSITION))
@@ -88,9 +116,7 @@ function hairPoints(j,bin){
   return points
 }
 
-export function addHeroineOutfit(j,bin,d){
-  if(d.authoredHair===1)shapeLongFringe(j,bin)
-
+export function addHeroineOutfit(j,bin,d,garment){
   const vrm=j.extensions.VRM
   const sources=j.nodes.find(n=>n.mesh===1&&n.skin!==undefined)
   const skin=j.skins[sources.skin]
@@ -121,20 +147,6 @@ export function addHeroineOutfit(j,bin,d){
     }
     j.accessors.push(rec);return id
   }
-  const png=heroineIrisPng(d.iris)
-  const bufferView=j.bufferViews.length
-  j.bufferViews.push({buffer:0,byteOffset:length,byteLength:png.length})
-  chunked.push(png);length+=png.length
-  const image=j.images.length,texture=j.textures.length
-  j.images.push({name:'MW original mint iris',mimeType:'image/png',bufferView})
-  j.textures.push({source:image,sampler:j.textures[9].sampler})
-  const iris=j.materials.findIndex(m=>/EyeIris/i.test(m.name)),iv=vrm.materialProperties[iris]
-  const mat=j.materials[iris]
-  mat.pbrMetallicRoughness.baseColorTexture={index:texture}
-  mat.pbrMetallicRoughness.baseColorFactor=[1,1,1,1]
-  iv.textureProperties._MainTex=iv.textureProperties._ShadeTexture=texture
-  iv.vectorProperties._Color=[1,1,1,1];iv.vectorProperties._ShadeColor=[.94,.94,.94,1]
-  iv.vectorProperties._EmissionColor=[.04,.06,.05,1]
   function fabric(name,color,roughness=.94,metallic=0){
     const k=j.materials.length
     j.materials.push({name,doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[...rgb(color),1],roughnessFactor:roughness,metallicFactor:metallic}})
@@ -185,6 +197,8 @@ export function addHeroineOutfit(j,bin,d){
   const shorts=shape(fabric('MW Original • Inner shorts',skortColor))
   const pin=shape(fabric('MW Original • Navy hair ribbon','#344471',.58))
   const skirt=shape(fabric('MW Original • Pleated skirt',skortColor))
+  const hairWhite=shape(fabric('MW Original • Hair ribbon stripe','#e6e9f3'))
+  const hairGold=shape(fabric('MW Original • Star charm','#ba9559',.49,.22))
   const wisp=shape(fabric('MW Original • Crown lock',hex(d.hair,'#edc47f'),.66))
   const core=(p)=>{
     const [x,y]=p
@@ -398,7 +412,7 @@ export function addHeroineOutfit(j,bin,d){
     }
     for(let k=1;k<rows.length;k++)for(let i=0;i<12;i++)pin.quad(rows[k-1][i],rows[k][i],rows[k][(i+1)%12],rows[k-1][(i+1)%12])
     const x=a+aim[0]*.046,y=1.542+aim[1]*.046
-    headPatch(white,[[x+normal[0]*.010,y+normal[1]*.010,.002],[x-normal[0]*.010,y-normal[1]*.010,.002],
+    headPatch(hairWhite,[[x+normal[0]*.010,y+normal[1]*.010,.002],[x-normal[0]*.010,y-normal[1]*.010,.002],
       [x+aim[0]*.005-normal[0]*.012,y+aim[1]*.005-normal[1]*.012,.003],[x+aim[0]*.005+normal[0]*.012,y+aim[1]*.005+normal[1]*.012,.003]])
   }
   function sinEase(t){return Math.sin(t*Math.PI*.5)}
@@ -408,9 +422,10 @@ export function addHeroineOutfit(j,bin,d){
     [a-.018,1.478-.012*s,-.080],[a-.015,1.475-.012*s,-.083],
     [a+.019,1.478+.012*s,-.079],[a+.016,1.482+.012*s,-.077]],'pin')
   headPatch(pin,[[a-.010,1.512,-.020],[a+.013,1.512,-.020],[a+.013,1.542,-.016],[a-.010,1.541,-.016]])
-  headPatch(bronze,[[a+side*.023,1.520,-.041],[a+side*.026,1.520,-.041],[a+side*.042,1.444,-.055],[a+side*.039,1.444,-.055]])
-  star(bronze,[a+side*.040,1.440,-.056],.018)
+  headPatch(hairGold,[[a+side*.023,1.520,-.041],[a+side*.026,1.520,-.041],[a+side*.042,1.444,-.055],[a+side*.039,1.444,-.055]])
+  star(hairGold,[a+side*.040,1.440,-.056],.018)
   }
+  if(d.authoredCrownLock===1){
   const tuft=Array.from({length:18},(_,k)=>{
     const t=k/17,rx=.0038*(1-t)+.0006,angle=Math.PI*1.45*t
     const x=-.010+Math.sin(angle)*.023,y=1.600+Math.sin(t*Math.PI*.84)*.049,z=-.011-.026*t
@@ -419,6 +434,7 @@ export function addHeroineOutfit(j,bin,d){
     })
   })
   for(let k=1;k<tuft.length;k++)for(let i=0;i<8;i++)wisp.quad(tuft[k-1][i],tuft[k][i],tuft[k][(i+1)%8],tuft[k-1][(i+1)%8])
+  }
   // Small geometric crest on the chest, not a borrowed school logo.
   const crest=Array.from({length:10},(_,i)=>{
     const a=i*Math.PI/5,r=i%2?.006:.014
@@ -429,13 +445,13 @@ export function addHeroineOutfit(j,bin,d){
   // source top/neck and the donor's blue clip with our authored geometry.
   for(const mesh of meshes)mesh.primitives=mesh.primitives.filter(p=>{
     const n=j.materials[p.material].name
-    return !/_(Tops|AccessoryNeck|Bottoms)_.*_CLOTH|_HAIR_02$|EyeHighlight/i.test(n)
+    return !(garment&&/_(Tops|AccessoryNeck|Bottoms)_.*_CLOTH/i.test(n))&&!(d.authoredAccessory!==2&&/_HAIR_02$/i.test(n))
   })
   // Cull only triangles wholly inside the opaque waistband/seat region.
   // This avoids the original skin flashing through the new short lining.
   // Keep boundaries intact; do not erase thighs, neck or hands.
   const body=meshes[1],view=new DataView(bin.buffer,bin.byteOffset,bin.length)
-  body.primitives=body.primitives.map(p=>{
+  if(garment)body.primitives=body.primitives.map(p=>{
     if(!/_Body_.*_SKIN$/i.test(j.materials[p.material].name))return p
     const a=j.accessors[p.indices],b=j.bufferViews[a.bufferView]
     const v=j.accessors[p.attributes.POSITION],w=j.bufferViews[v.bufferView]
@@ -456,10 +472,13 @@ export function addHeroineOutfit(j,bin,d){
   })
   // Add garnishes to the same rest skin as the torso. That makes exported
   // VRM, animation, body sculpt and live preview use the same deformation.
-  const mesh=meshes.length
-  meshes.push({name:summer?'MW original summer shirt and skort':'MW original blazer, skort lining and star',primitives:pieces.filter(p=>p.indices.length).map(p=>p.flush())})
-  j.scenes[j.scene||0].nodes.push(j.nodes.length)
-  j.nodes.push({name:'MW original heroine outfit',mesh,skin:j.nodes[bodyNodeId].skin})
+  const active=pieces.filter(p=>p.indices.length&&(garment||[pin,hairWhite,hairGold,wisp].includes(p)))
+  if(active.length){
+    const mesh=meshes.length
+    meshes.push({name:garment?(summer?'MW original summer shirt and skort':'MW original blazer, skort lining and star'):'MW original independent hair details',primitives:active.map(p=>p.flush())})
+    j.scenes[j.scene||0].nodes.push(j.nodes.length)
+    j.nodes.push({name:garment?'MW original heroine outfit':'MW original hair details',mesh,skin:j.nodes[bodyNodeId].skin})
+  }
   const out=new Uint8Array(Math.ceil(length/4)*4)
   let offset=0
   for(const bytes of chunked){out.set(bytes,offset);offset+=bytes.byteLength}

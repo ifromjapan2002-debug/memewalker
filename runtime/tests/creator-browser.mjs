@@ -76,10 +76,13 @@ try{
   assert.equal(await field('eyes-1').getAttribute('aria-pressed'),'true')
   assert.equal(await field('brows-3').getAttribute('aria-pressed'),'true')
   await click('tab-hair')
+  await click('authoredFringe-4')
+  await ready()
   for(const id of [2,3,4,1]){
     await click('authoredHair-'+id)
     await ready()
     assert.equal(await field('authoredHair-'+id).getAttribute('aria-pressed'),'true')
+    assert.equal(await field('authoredFringe-4').getAttribute('aria-pressed'),'true')
   }
   await click('tab-outfit')
   await click('wardrobe-3')

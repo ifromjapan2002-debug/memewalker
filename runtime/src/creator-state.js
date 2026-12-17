@@ -49,7 +49,7 @@ export function editSession(initial){
 
 // Authored CC0 settings are baked into GLB geometry, not live face morphs.
 export function previewGeometryKey(d,features){
-  const common=['assetBase','height','authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength','authoredLegVolume','width','jaw','nose','lips','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredEyeGap','authoredBrowShape','authoredSkin','authoredBottomMode','authoredBottom','authoredShoes','hair','iris','jacketColor','trim']
-  const keys=d.assetBase===1?[...common,'authoredHair','authoredOutfit','authoredAccessory',...(usesLongDonor(d.authoredHair)?['authoredLongLength']:['fringeLength','sideLength','backLength'])]:d.assetBase===2?[...common,'authoredMaleHair','authoredMaleOutfit']:null
+  const common=['assetBase','height','authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength','authoredLegVolume','width','jaw','nose','lips','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredEyeGap','authoredBrowShape','authoredIrisStyle','authoredSkin','authoredBottomMode','authoredBottom','authoredShoes','hair','iris','jacketColor','trim']
+  const keys=d.assetBase===1?[...common,'authoredHair','authoredFringe','authoredCrownLock','authoredOutfit','authoredAccessory','fringeLength',...(usesLongDonor(d.authoredHair)?['authoredLongLength']:['sideLength','backLength'])]:d.assetBase===2?[...common,'authoredMaleHair','authoredMaleOutfit']:null
   return JSON.stringify(Object.entries(d).filter(([k])=>keys?keys.includes(k):!features.includes(k)&&k!=='height'&&!['authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength','authoredLegVolume','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredEyeGap','authoredBrowShape'].includes(k)))
 }

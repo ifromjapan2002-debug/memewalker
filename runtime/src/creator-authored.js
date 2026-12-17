@@ -1,5 +1,5 @@
 import {isOriginalOutfit,usesLongDonor} from './creator-parts.js'
-import {addHeroineOutfit,draftTitle,projectRights,shapeLongFringe} from './creator-heroine-outfit.js'
+import {addHeroineOutfit,applyHeroineIris,draftTitle,projectRights,shapeHairProfile} from './creator-heroine-outfit.js'
 import {composeAuthoredParts} from './creator-authored-parts.js'
 import {sculptAuthoredBody} from './creator-authored-body.js'
 import {sculptAuthoredFace} from './creator-authored-face.js'
@@ -174,7 +174,7 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
     for(const [id,unit] of normals)edit(id,true,unit)
   }
   sculptAuthoredFace(j,bin,d)
-  if(!male&&!usesLongDonor(d.authoredHair))editHairLength(j,bin,d.authoredHair===4?{...d,fringeLength:d.fringeLength-17,sideLength:d.sideLength-23,backLength:d.backLength-29}:d)
+  if(!male&&!usesLongDonor(d.authoredHair))editHairLength(j,bin,d.authoredHair===4?{...d,sideLength:d.sideLength-23,backLength:d.backLength-29}:d)
   // Preserve the original textures and MToon settings, tint only selected
   // materials. White means no tint. The source's second hair material is
   // an accessory/overlay and is intentionally left alone.
@@ -202,13 +202,19 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
     bin=composeAuthoredParts(j,bin,donor.doc,donor.bin,d)
   }
   if(sourceTitle==='Sendagaya Shibu'){
-    if(usesLongDonor(d.authoredHair)&&((d.authoredLongLength??100)!==100||d.authoredHair!==1)){
+    if(usesLongDonor(d.authoredHair)){
       const head=vrm.humanoid.humanBones.find(b=>b.bone==='head').node
       const roots=(j.nodes[head].children||[]).filter(i=>j.nodes[i].name.startsWith('MW Shino HairJoint-'))
       if(!roots.length)throw Error('Missing long hair roots')
       const requested=d.authoredLongLength??100
       const value=d.authoredHair===2?Math.round(71+(requested-85)*.58):requested
-      editHairLength(j,bin,{...d,authoredLongLength:value},{authoredLongLength:roots})
+      // Roots over the brow belong to a distinct group in the pinned
+      // donor. Back length doesn't scale them; H-front style doesn't edit
+      // any rear or long side chain.
+      const isFringe=i=>j.nodes[i].translation[1]>.117&&j.nodes[i].translation[2]<-.071
+      editHairLength(j,bin,{...d,authoredLongLength:value},{
+        authoredLongLength:roots.filter(i=>!isFringe(i)),fringeLength:roots.filter(isFringe)
+      })
     }
     fitAuthoredSkirt(j)
   }
@@ -226,8 +232,12 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
     })
   }
   const originalOutfit=!male&&isOriginalOutfit(d.authoredOutfit)
-  if(d.authoredHair===3&&!male)shapeLongFringe(j,bin,1.85)
-  if(originalOutfit)bin=addHeroineOutfit(j,bin,d)
+  const editedIris=!male&&d.authoredIrisStyle===1
+  const editedHair=!male&&(d.authoredCrownLock===1||d.authoredAccessory!==2)
+  if(!male)shapeHairProfile(j,bin,d)
+  if(editedIris)bin=applyHeroineIris(j,bin,d)
+  if(originalOutfit||editedHair)bin=addHeroineOutfit(j,bin,d,originalOutfit)
+
   // A shared scene wrapper scales the entire skeleton and its meshes
   // together, preserving skin-space relationships.
   const bodyLengthDelta=sculptAuthoredBody(j,bin,d)
@@ -240,10 +250,10 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
   vrm.meta.title='Meme Walker CC0 base edit'
   vrm.meta.author='pixiv Inc.; edited in Meme Walker'
   vrm.meta.reference=sourceTitle+((sourceTitle==='Sendagaya Shibu'&&(usesLongDonor(d.authoredHair)||d.authoredOutfit===1))?' + Sendagaya Shino':(male&&(d.authoredMaleHair===1||d.authoredMaleOutfit===1))?' + HairSample_Male':'')+' / VRoid Studio beta / CC0'
-  if(originalOutfit){
-    Object.assign(vrm.meta,{title:draftTitle,author:'pixiv Inc. (CC0 base); Meme Walker (original outfit and pin)',
+  if(originalOutfit||editedIris||editedHair&&(d.authoredCrownLock===1||d.authoredAccessory===1)){
+    Object.assign(vrm.meta,{title:draftTitle,author:'pixiv Inc. (CC0 base); Meme Walker (original parts)',
       licenseName:'Other',otherLicenseUrl:projectRights,otherPermissionUrl:projectRights,commercialUssageName:'Disallow'})
-    vrm.meta.reference+='; original outfit and pin are not CC0'
+    vrm.meta.reference+='; Meme Walker original parts are not CC0'
   }
   const json=new TextEncoder().encode(JSON.stringify(j)),n=Math.ceil(json.length/4)*4
   const out=new Uint8Array(28+n+bin.length),v=new DataView(out.buffer)

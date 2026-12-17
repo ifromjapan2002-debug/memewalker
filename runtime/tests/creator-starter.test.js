@@ -62,7 +62,7 @@ test('starter texture repack preserves all non-image buffer bytes and CC0 proven
 test('original heroine uniform preserves rig and skin, replaces the sample top and pin, and distinguishes licence scopes',()=>{
   setAuthoredBase(authoredBytes(),1);setAuthoredBase(authoredDonorBytes(),3)
   const mixed=avatarBytes(heroineDraft),{doc,bin}=parseAuthored(mixed,true)
-  const plain=parseAuthored(avatarBytes({...heroineDraft,authoredOutfit:0}),true).doc
+  const plain=parseAuthored(avatarBytes({...heroineDraft,authoredOutfit:0,authoredIrisStyle:0,authoredCrownLock:0,authoredAccessory:2}),true).doc
   const original=doc.nodes.find(n=>n.name==='MW original heroine outfit')
   assert.ok(original)
   assert.deepEqual(doc.extensions.VRM.humanoid,plain.extensions.VRM.humanoid)
@@ -154,5 +154,49 @@ test('authored eye spacing moves gaze pivots and lids without changing expressio
     assert.ok(gap(qb)>gap(qa)+.01)
     assert.notDeepEqual(faceBytes(qa),faceBytes(qb))
     assert.deepEqual(qa.doc.extensions.VRM.blendShapeMaster,qb.doc.extensions.VRM.blendShapeMaster)
+  }
+})
+
+test('wardrobe changes leave the exact face geometry, iris, expression bindings and hair intact',()=>{
+  setAuthoredBase(authoredBytes(),1);setAuthoredBase(authoredDonorBytes(),3)
+  const crop=(doc,bin,i)=>{const v=doc.bufferViews[i];return bin.slice(v.byteOffset,v.byteOffset+v.byteLength)}
+  const partsOf=({doc,bin})=>{
+    const p=doc.meshes.find(m=>m.name==='MW Shino long hair').primitives[0]
+    const image=doc.images.find(i=>i.name==='MW original mint iris')
+    const irisId=doc.materials.findIndex(m=>/EyeIris/.test(m.name))
+    return [faceBytes({doc,bin}),crop(doc,bin,image.bufferView),
+      crop(doc,bin,doc.accessors[p.attributes.POSITION].bufferView),
+      doc.extensions.VRM.blendShapeMaster,doc.materials[irisId].pbrMetallicRoughness.baseColorFactor]
+  }
+  const fixtures=wardrobeChoices(false).map(([,p])=>partsOf(parseAuthored(avatarBytes({...heroineDraft,...p}),true)))
+  for(const next of fixtures.slice(1))assert.deepEqual(next,fixtures[0])
+  const old={...heroineDraft};delete old.authoredIrisStyle;delete old.authoredFringe
+  const normalized=settings(old)
+  assert.equal(normalized.authoredIrisStyle,1)
+  assert.equal(settings({...normalized,authoredOutfit:0}).authoredIrisStyle,1)
+})
+
+test('fringe varieties change local geometry without moving the rear hair rig',()=>{
+  setAuthoredBase(authoredBytes(),1);setAuthoredBase(authoredDonorBytes(),3)
+  for(const authoredHair of [0,1,2,3,4]){
+    const model=patch=>parseAuthored(avatarBytes({...heroineDraft,authoredHair,...patch}),true)
+    const roots=doc=>{
+      const head=doc.extensions.VRM.humanoid.humanBones.find(b=>b.bone==='head').node
+      return doc.nodes[head].children.filter(i=>doc.nodes[i].name.includes('HairJoint-'))
+    }
+    const a=model({authoredFringe:0}),b=model({authoredFringe:4})
+    assert.deepEqual(roots(a.doc).map(i=>a.doc.nodes[i]),roots(b.doc).map(i=>b.doc.nodes[i]))
+    const vertices=({doc,bin})=>{
+      const p=(doc.meshes.find(m=>m.name==='MW Shino long hair')||doc.meshes[2]).primitives[0]
+      const a=doc.accessors[p.attributes.POSITION],v=doc.bufferViews[a.bufferView]
+      return new Float32Array(bin.buffer,bin.byteOffset+v.byteOffset,a.count*3)
+    }
+    const before=vertices(a),after=vertices(b)
+    let changed=0
+    for(let k=0;k<before.length;k+=3){
+      if(before[k+1]<1.43||before[k+2]>0)assert.equal(before[k+1],after[k+1])
+      else if(before[k+1]!==after[k+1])changed++
+    }
+    assert.ok(changed>40)
   }
 })

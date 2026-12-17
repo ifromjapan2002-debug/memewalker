@@ -5,8 +5,11 @@ export const parts = {
   authoredMaleHair:['元のヘア','流し髪（CC0）'],
   authoredMaleOutfit:['元のベスト','パーカー（CC0）'],
   authoredBottomMode:['上衣と同じ','個別指定'],
-  authoredHair:['ボブ','ストレートロング','肩丈ミディアム','流し前髪ロング','ショートボブ'],
-  authoredAccessory:['なし','髪リボンと星'],
+  authoredHair:['ボブ','ストレートロング','肩丈ミディアム','ウェーブロング','ショートボブ'],
+  authoredAccessory:['なし','髪リボンと星','素材の飾り'],
+  authoredFringe:['元の前髪','斜め流し','ぱっつん','シースルー風','短め'],
+  authoredIrisStyle:['元の質感','明るい虹彩'],
+  authoredCrownLock:['なし','トップの毛束'],
   authoredOutfit:['元の衣装','別衣装（CC0）','ブレザー＋スカパン','半袖シャツ＋スカパン'],
   bodyProfile:['従来','自然な人体','一体型','独立素体'],
   faceBasis:['従来の顔','基準メッシュ'],
@@ -39,7 +42,7 @@ export const colors = {
   trim:['#ffbf5e','#c6faef','#ff876d','#88c4ee','#ffb8c3','#98e49b','#efefea']
 }
 export const defaults = {
-  authoredEyeGap:0,authoredAccessory:0,authoredLegVolume:0,authoredBrowShape:0,authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0,authoredMaleHair:0,authoredMaleOutfit:0,authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
+  authoredEyeGap:0,authoredFringe:0,authoredIrisStyle:0,authoredCrownLock:0,authoredAccessory:2,authoredLegVolume:0,authoredBrowShape:0,authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0,authoredMaleHair:0,authoredMaleOutfit:0,authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
   height:158,heads:4.8,shoulders:100,arms:100,legs:100,build:100,
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
@@ -66,7 +69,7 @@ presets.push(['CC0 男性・試作',{...defaults,assetBase:2,height:185,heads:7,
 // The approved concept is the art direction; this is an editable 3D draft
 // built on the documented CC0 meshes, not a reconstruction of the image.
 export const heroineDraft = Object.freeze({
-  ...presets[7][1],height:160,authoredHair:1,authoredLongLength:108,authoredOutfit:2,
+  ...presets[7][1],height:160,authoredHair:1,authoredFringe:1,authoredAccessory:0,authoredIrisStyle:1,authoredCrownLock:1,authoredLongLength:108,authoredOutfit:2,
   hair:'#f5cf78',iris:'#93d6ab',jacketColor:'#263758',trim:'#802943',
   authoredBottomMode:1,authoredBottom:'#343956',authoredSkin:colors.authoredSkin[1],authoredWaist:-24,authoredEyeWidth:-12,
   authoredEyeHeight:25,authoredEyeTilt:17,authoredLegVolume:52,authoredBrowShape:2,jaw:-13,nose:-16,lips:12
@@ -81,6 +84,11 @@ export const eyeChoices=[
 ].map(([name,w,h,t])=>[name,{authoredEyeWidth:w,authoredEyeHeight:h,authoredEyeTilt:t}])
 
 export const isOriginalOutfit=id=>id===2||id===3
+export const faceChoices={
+  contour:[['標準',{width:0,jaw:0}],['丸顔',{width:28,jaw:-23}],['卵型',{width:-26,jaw:-31}],['すっきり',{width:-6,jaw:38}]],
+  profile:[['標準',{nose:0}],['控えめ',{nose:-43}],['はっきり',{nose:51}]],
+  mouth:[['標準',{lips:0}],['小さめ',{lips:-48}],['広め',{lips:49}]]
+}
 export const usesLongDonor=id=>id===1||id===2||id===3
 
 export function wardrobeChoices(male){
@@ -103,6 +111,14 @@ export function settings(raw={}) {
     if(Number.isFinite(n))out[k]=+Math.max(min,Math.min(max,Math.round(n/step)*step)).toFixed(2)
   }
   for(const [k,list] of Object.entries(parts))if(Number.isInteger(raw?.[k])&&raw[k]>=0&&raw[k]<list.length)out[k]=raw[k]
+  // Save migration only: a legacy original costume implied this face
+  // and hair finish. Once normalized, outfit edits no longer change them.
+  if(raw?.assetBase===1&&isOriginalOutfit(raw?.authoredOutfit)){
+    if(raw.authoredIrisStyle===undefined)out.authoredIrisStyle=1
+    if(raw.authoredCrownLock===undefined)out.authoredCrownLock=1
+    if(raw.authoredAccessory===undefined)out.authoredAccessory=0
+    if(raw.authoredFringe===undefined)out.authoredFringe=1
+  }
   for(const k of Object.keys(colors))if(typeof raw?.[k]==='string'&&/^#[\da-f]{6}$/i.test(raw[k]))out[k]=raw[k]
   return out
 }

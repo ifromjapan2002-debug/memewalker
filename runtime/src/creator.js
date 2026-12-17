@@ -1,4 +1,4 @@
-import {bounds,colors,eyeChoices,heroineDraft,parts,visiblePresets,wardrobeChoices,isOriginalOutfit,usesLongDonor,randomStyle} from './creator-parts.js'
+import {bounds,colors,eyeChoices,faceChoices,heroineDraft,parts,visiblePresets,wardrobeChoices,isOriginalOutfit,usesLongDonor,randomStyle} from './creator-parts.js'
 import {avatarFile} from './creator-model.js'
 import {preview} from './creator-preview.js'
 import {editSession,library} from './creator-state.js'
@@ -15,10 +15,10 @@ const groups={
 }
 const names={
   authoredLegVolume:'脚の太さ',authoredShoulders:'肩幅',authoredWaist:'ウエスト',authoredHipWidth:'ヒップ幅',authoredLegLength:'脚の長さ',
-  authoredBrowShape:'眉の形',authoredEyeWidth:'目の横幅',authoredEyeHeight:'目の縦幅',authoredEyeTilt:'目尻の角度',authoredEyeGap:'目と目の間隔',authoredAccessory:'髪飾り',
+  authoredBrowShape:'眉の形',authoredEyeWidth:'目の横幅',authoredEyeHeight:'目の縦幅',authoredEyeTilt:'目尻の角度',authoredEyeGap:'目と目の間隔',authoredAccessory:'髪飾り',authoredIrisStyle:'虹彩の質感',authoredFringe:'前髪',authoredCrownLock:'頭頂の毛束',
   authoredLongLength:'後ろ髪の長さ',authoredSkin:'肌の色調',authoredBottomMode:'ボトムスの色',authoredBottom:'ボトムスの色調',authoredShoes:'靴の色調',
   authoredMaleHair:'男性の髪型',authoredMaleOutfit:'男性の衣装',
-  authoredHair:'実メッシュ髪型',authoredOutfit:'実メッシュ衣装',
+  authoredHair:'後ろ髪・横髪',authoredOutfit:'実メッシュ衣装',
   faceBasis:'基準形状（独立素体）',faceShape:'卵型 ↔ 丸型（基準メッシュ）',
   fringeLength:'前髪の長さ（独立素体）',sideLength:'横髪の長さ（独立素体・ショート/毛束）',backLength:'後ろ髪の長さ（独立素体・ロング）',backVolume:'後ろ髪の広がり（独立素体・ロング）',skirtLength:'スカート丈（独立素体）',
   width:'輪郭の幅',jaw:'あごの幅',eyeSize:'目の大きさ',eyeSpace:'目の間隔',angle:'目尻の角度',
@@ -134,7 +134,7 @@ export async function openCreator({count=1,target=0}={}){
     el('undo').disabled=!session.canUndo
     el('measure').textContent=current.height+' cm'
     for(const [key,refresh] of readers)refresh(current[key])
-    for(const k of ['fringeLength','sideLength','backLength']){
+    for(const k of ['sideLength','backLength']){
       const input=el('edit-'+k)
       if(input)input.disabled=current.assetBase===1&&usesLongDonor(current.authoredHair)
     }
@@ -181,12 +181,12 @@ export async function openCreator({count=1,target=0}={}){
   function field(key){
     const row=document.createElement('div')
     const label=document.createElement('label')
-    label.textContent=names[key]
+    label.textContent=session.style.assetBase!==0&&['fringeLength','sideLength','backLength'].includes(key)?names[key].split('（')[0]:names[key]
     row.append(label)
     editor.append(row)
     if(key in parts){
       const choices=document.createElement('div')
-      choices.className=key==='authoredHair'?'tiles':parts[key].length===4?'group pair':'group options'
+      choices.className=['authoredHair','authoredFringe'].includes(key)?'tiles':parts[key].length===4?'group pair':'group options'
       choices.setAttribute('role','group')
       choices.setAttribute('aria-label',names[key])
       row.append(choices)
@@ -309,9 +309,9 @@ export async function openCreator({count=1,target=0}={}){
     }else if(key==='records')showLibrary()
     else if(session.style.assetBase!==0){
       const male=session.style.assetBase===2
-      const available={face:['width','jaw','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredEyeGap','nose','lips'],color:['authoredSkin','iris'],hair:male?['authoredMaleHair','hair']:['authoredHair','fringeLength','sideLength','backLength','authoredLongLength','hair',...(isOriginalOutfit(session.style.authoredOutfit)?['authoredAccessory']:[])],figure:['height','authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength','authoredLegVolume'],outfit:male?['authoredMaleOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']:['authoredOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']}
+      const available={face:['width','jaw','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredEyeGap','nose','lips'],color:male?['authoredSkin','iris']:['authoredSkin','authoredIrisStyle','iris'],hair:male?['authoredMaleHair','hair']:['authoredFringe','fringeLength','authoredHair','sideLength','backLength','authoredLongLength','hair','authoredAccessory','authoredCrownLock'],figure:['height','authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength','authoredLegVolume'],outfit:male?['authoredMaleOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']:['authoredOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']}
       const note=document.createElement('p')
-      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。流し髪・パーカーにそれぞれ独立交換できます。差し色は元のベストのネクタイ専用です。別パーツは試験的なフィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。':'髪型と衣装は別々に選べます。ボブは部位別、ロング系は後ろ髪の長さを調整できます。衣装はポーズによって貫通することがあります。'
+      note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。流し髪・パーカーにそれぞれ独立交換できます。差し色は元のベストのネクタイ専用です。別パーツは試験的なフィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。':'前髪と後ろ髪は別々に選択できます。服を替えても、顔や髪は変わりません。衣装は動きによって貫通することがあります。'
       editor.append(note)
       if(key==='face'){
         tileChoices('eyes','目の形',eyeChoices,[
@@ -320,6 +320,11 @@ export async function openCreator({count=1,target=0}={}){
           'M4 9Q17 3 36 13Q22 23 4 9Z','M3 14Q20 3 37 9Q22 18 3 14Z'])
         tileChoices('brows','眉の形',parts.authoredBrowShape.map((label,i)=>[label,{authoredBrowShape:i}]),[
           'M6 15Q20 6 34 12','M6 12L34 12','M6 16Q22 1 34 14','M6 17L34 7'])
+      }
+      if(key==='face'){
+        tileChoices('contour','輪郭の形',faceChoices.contour)
+        tileChoices('nose-preset','鼻の形',faceChoices.profile)
+        tileChoices('mouth-preset','口の形',faceChoices.mouth)
       }
       if(key==='outfit')tileChoices('wardrobe','着こなし',wardrobeChoices(male))
       for(const k of available[key]||[])field(k)
