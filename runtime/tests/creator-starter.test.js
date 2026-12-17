@@ -4,7 +4,7 @@ import {authoredBytes,authoredMaleBytes,authoredDonorBytes} from '../creator-ass
 import {avatarBytes} from '../src/creator-model.js'
 import {parseAuthored,setAuthoredBase} from '../src/creator-authored.js'
 import {compactStarter} from '../src/creator-starter.js'
-import {eyeChoices,heroineDraft,settings,visiblePresets,wardrobeChoices} from '../src/creator-parts.js'
+import {colors,parts,eyeChoices,heroineDraft,settings,visiblePresets,wardrobeChoices} from '../src/creator-parts.js'
 import {library,previewGeometryKey} from '../src/creator-state.js'
 
 const faceBytes=({doc,bin})=>{
@@ -37,8 +37,8 @@ test('eye and brow tiles deform both CC0 faces and reach the preview geometry ke
       assert.equal(edited.doc.extensions.VRM.humanoid.humanBones.length,parseAuthored(bytes).doc.extensions.VRM.humanoid.humanBones.length)
     }
     const choices=wardrobeChoices(id===2)
-    assert.equal(choices.length,id===2?4:5)
-    assert.deepEqual(choices.map(([,d])=>d[id===2?'authoredMaleOutfit':'authoredOutfit']),id===2?[0,1,0,1]:[0,1,1,1,2])
+    assert.equal(choices.length,id===2?4:8)
+    assert.deepEqual(choices.map(([,d])=>d[id===2?'authoredMaleOutfit':'authoredOutfit']),id===2?[0,1,0,1]:[0,1,1,1,2,2,2,3])
   }
 })
 
@@ -70,7 +70,9 @@ test('original heroine uniform preserves rig and skin, replaces the sample top a
   assert.ok(!doc.meshes.flatMap(m=>m.primitives).some(p=>/_(Tops|AccessoryNeck|Bottoms)_.*_CLOTH|_HAIR_02$/i.test(doc.materials[p.material].name)))
   const garments=doc.meshes[original.mesh].primitives
   assert.ok(garments.some(p=>doc.materials[p.material].name.includes('Inner shorts')))
-  assert.ok(garments.some(p=>doc.materials[p.material].name.includes('Navy hair ribbon')))
+  assert.ok(!garments.some(p=>doc.materials[p.material].name.includes('Navy hair ribbon')))
+  const lined=parseAuthored(avatarBytes({...heroineDraft,authoredAccessory:1}),true).doc
+  assert.ok(lined.meshes.at(-1).primitives.some(p=>lined.materials[p.material].name.includes('Navy hair ribbon')))
   assert.equal(plain.extensions.VRM.meta.licenseName,'CC0')
   assert.equal(doc.extensions.VRM.meta.licenseName,'Other')
   assert.match(doc.extensions.VRM.meta.otherLicenseUrl,/COPYRIGHT\.md$/)
@@ -112,4 +114,45 @@ test('heroine has an independent painted iris, opaque seat cover, and selective 
     if(y>1.0)assert.equal(delta,0)
   }
   assert.ok(calfChanged)
+})
+
+
+test('heroine defaults, shared skort cloth and five authored hairstyles remain independent',()=>{
+  setAuthoredBase(authoredBytes(),1);setAuthoredBase(authoredDonorBytes(),3)
+  assert.equal(heroineDraft.authoredSkin,colors.authoredSkin[1])
+  assert.equal(heroineDraft.authoredAccessory,0)
+  assert.ok(heroineDraft.authoredWaist<0)
+  assert.equal(parts.authoredHair.length,5)
+  const summer=parseAuthored(avatarBytes({...heroineDraft,...wardrobeChoices(false).at(-1)[1]}),true).doc
+  assert.ok(summer.meshes.at(-1).name.includes('summer shirt'))
+  assert.ok(summer.meshes.at(-1).primitives.some(p=>summer.materials[p.material].name.includes('Summer shirt')))
+  const edited=parseAuthored(avatarBytes(heroineDraft),true).doc
+  const swatches=edited.materials.filter(m=>/Original • (Inner shorts|Pleated skirt)/.test(m.name))
+  assert.equal(swatches.length,2)
+  assert.deepEqual(swatches[0].pbrMetallicRoughness.baseColorFactor,swatches[1].pbrMetallicRoughness.baseColorFactor)
+  // Use exact baked geometry, not labels, to distinguish variants.
+  const signatures=parts.authoredHair.map((_,i)=>{
+    const {doc,bin}=parseAuthored(avatarBytes({...heroineDraft,authoredHair:i}),true)
+    const mesh=doc.meshes.find(m=>m.name==='MW Shino long hair')||doc.meshes[2]
+    const a=doc.accessors[mesh.primitives[0].attributes.POSITION],v=doc.bufferViews[a.bufferView]
+    return Buffer.from(bin.subarray(v.byteOffset,v.byteOffset+v.byteLength)).toString('base64')
+  })
+  assert.equal(new Set(signatures).size,5)
+})
+
+test('authored eye spacing moves gaze pivots and lids without changing expression bindings',()=>{
+  setAuthoredBase(authoredBytes(),1);setAuthoredBase(authoredMaleBytes(),2)
+  for(const assetBase of [1,2]){
+    const a=settings({assetBase,authoredEyeGap:-100}),b={...a,authoredEyeGap:100}
+    assert.notEqual(previewGeometryKey(a,[]),previewGeometryKey(b,[]))
+    const qa=parseAuthored(avatarBytes(a),true),qb=parseAuthored(avatarBytes(b),true)
+    const gap=({doc})=>{
+      const eyes=doc.extensions.VRM.humanoid.humanBones.filter(x=>/Eye$/.test(x.bone))
+      assert.equal(eyes.length,2)
+      return Math.abs(eyes.map(e=>doc.nodes[e.node].translation[0]).reduce((x,y)=>x-y))
+    }
+    assert.ok(gap(qb)>gap(qa)+.01)
+    assert.notDeepEqual(faceBytes(qa),faceBytes(qb))
+    assert.deepEqual(qa.doc.extensions.VRM.blendShapeMaster,qb.doc.extensions.VRM.blendShapeMaster)
+  }
 })

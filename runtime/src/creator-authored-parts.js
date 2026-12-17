@@ -1,3 +1,4 @@
+import {usesLongDonor} from './creator-parts.js'
 // Transplant authored CC0 primitives without replacing the target face or skin.
 // The pinned beta VRMs have translation-only rest skeletons. Remap weights
 // by exact joint name; preserve artist topology, UVs and texture data.
@@ -48,7 +49,7 @@ export function composeAuthoredParts(j,bin,s,sbin,d){
   const male=targetTitle==='Sakurada Fumiriya'&&donorTitle==='HairSample_Male'
   if(!male&&(targetTitle!=='Sendagaya Shibu'||donorTitle!=='Sendagaya Shino'))throw Error('Unexpected CC0 part pairing')
   const prefix=male?'MW HairSample_Male ':'MW Shino '
-  const swapHair=(male?d.authoredMaleHair:d.authoredHair)===1,swapOutfit=(male?d.authoredMaleOutfit:d.authoredOutfit)===1
+  const swapHair=(male?d.authoredMaleHair===1:usesLongDonor(d.authoredHair)),swapOutfit=(male?d.authoredMaleOutfit:d.authoredOutfit)===1
   const donorBodyMesh=male?s.meshes.findIndex(m=>m.name==='Body.baked'):1
   const donorHairMesh=male?s.meshes.findIndex(m=>m.name==='Hair001.baked'):2
   if(donorBodyMesh<0||donorHairMesh<0)throw Error('Missing donor mesh')

@@ -2,6 +2,7 @@
 // Shibu rest rig. No model/texture taken from another character.
 import {BufferGeometry,Float32BufferAttribute} from 'three'
 import {rgbaPng} from './creator-texture.js'
+import {usesLongDonor} from './creator-parts.js'
 export const projectRights='https://github.com/ifromjapan2002-debug/memewalker/blob/development/astra-native/COPYRIGHT.md'
 const clamp=(n,lo=0,hi=1)=>Math.max(lo,Math.min(hi,n))
 const blend=(a,b,t)=>a+(b-a)*t
@@ -32,7 +33,7 @@ function front(x,y){
   return c+(f-c)*Math.sqrt(1-clamp(x/w,-.995,.995)**2)
 }
 
-function sweepFringe(j,bin){
+export function shapeLongFringe(j,bin,strength=1){
   const mesh=j.meshes.find(m=>m.name==='MW Shino long hair')
   if(!mesh)return
   const v=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
@@ -43,7 +44,7 @@ function sweepFringe(j,bin){
       const at=base+k*stride,p=[0,4,8].map(i=>v.getFloat32(at+i,true))
       const [x,y,z]=p
       const w=smooth((-.047-z)/.044)*smooth((y-1.455)/.037)*smooth((1.574-y)/.050)
-      p[0]+=.010*w;p[1]+=(.007+.016*clamp(x/.067,-1,1))*w
+      p[0]+=.012*w*strength;p[1]+=(.009+.019*clamp(x/.067,-1,1))*w*strength
       for(let i=0;i<3;i++){
         v.setFloat32(at+i*4,p[i],true)
         const f=v.getFloat32(at+i*4,true);lo[i]=Math.min(f,lo[i]);hi[i]=Math.max(f,hi[i])
@@ -88,7 +89,7 @@ function hairPoints(j,bin){
 }
 
 export function addHeroineOutfit(j,bin,d){
-  if(d.authoredHair===1)sweepFringe(j,bin)
+  if(d.authoredHair===1)shapeLongFringe(j,bin)
 
   const vrm=j.extensions.VRM
   const sources=j.nodes.find(n=>n.mesh===1&&n.skin!==undefined)
@@ -171,16 +172,19 @@ export function addHeroineOutfit(j,bin,d){
     }
     pieces.push(api);return api
   }
+  const summer=d.authoredOutfit===3
   const cloth=hex(d.jacketColor,'#253659'),outer=cloth==='#ffffff'?'#263758':cloth
-  const navy=shape(fabric('MW Original • Blazer wool',outer))
+  const navy=shape(fabric(summer?'MW Original • Summer shirt':'MW Original • Blazer wool',summer&&cloth==='#ffffff'?'#e6e9f3':outer))
   const lapel=shape(fabric('MW Original • Lapel satin','#34486e'))
   const seam=shape(fabric('MW Original • Tailoring seams','#192745'))
   const white=shape(fabric('MW Original • Shirt and cuffs','#e6e9f3'))
   const ribbon=shape(fabric('MW Original • Burgundy ribbon',hex(d.trim,'#812c46')==='#ffffff'?'#812c46':hex(d.trim,'#812c46'),.68))
   const bronze=shape(fabric('MW Original • Antique brass','#ba9559',.49,.22))
-  const shorts=shape(fabric('MW Original • Inner shorts','#27314a'))
+  const selected=hex(d.authoredBottom,'#343956')
+  const skortColor=d.authoredBottomMode===1&&selected!=='#ffffff'?selected:'#343956'
+  const shorts=shape(fabric('MW Original • Inner shorts',skortColor))
   const pin=shape(fabric('MW Original • Navy hair ribbon','#344471',.58))
-  const skirt=shape(fabric('MW Original • Pleated skirt','#343956'))
+  const skirt=shape(fabric('MW Original • Pleated skirt',skortColor))
   const wisp=shape(fabric('MW Original • Crown lock',hex(d.hair,'#edc47f'),.66))
   const core=(p)=>{
     const [x,y]=p
@@ -201,14 +205,54 @@ export function addHeroineOutfit(j,bin,d){
       part.quad(grid[k-1][i],grid[k-1][next],grid[k][next],grid[k][i],rev)
     }
   }
-  ring(profiles,40,(m,[y,w,f,b],theta)=>{
-    const x=mid+Math.sin(theta)*w,z=(f+b)/2+Math.cos(theta)*(f-b)/2
-    const p=[x,y,z];return m.v(p,core(p))
-  },navy,true)
-  ring([[.904,.178,-.171,.155],[.912,.175,-.168,.152]],40,(m,[y,w,f,b],theta)=>{
-    const p=[mid+Math.sin(theta)*w,y,(f+b)/2+Math.cos(theta)*(f-b)/2]
-    return m.v(p,core(p))
-  },white,true)
+  // Model the jacket as an opening rather than an unbroken tube with a
+  // white panel pasted over it. The shirt sits behind both cut edges.
+  const opening=y=>{
+    if(summer)return 0
+    const [,w]=profile(y)
+    const chest=.052*smooth((y-1.08)/.23)
+    const split=.030*(1-smooth((y-.904)/.091))
+    return Math.min(w*.72,.0014+chest+split)
+  }
+  const jacketArc=(m,rows,offset=0)=>{
+    const n=48,grid=rows.map(([y,w,f,b])=>{
+      const edge=Math.asin(opening(y)/w)
+      return Array.from({length:n+1},(_,i)=>{
+        const a=edge+(2*Math.PI-2*edge)*i/n
+        const p=[mid+Math.sin(a)*w,y,(f+b)/2+Math.cos(a)*(f-b)/2+offset]
+        return m.v(p,core(p))
+      })
+    })
+    for(let k=1;k<grid.length;k++)for(let i=0;i<n;i++)m.quad(grid[k-1][i],grid[k-1][i+1],grid[k][i+1],grid[k][i],true)
+  }
+  if(summer){
+    // A tucked, fitted shirt with separately patterned short sleeves.
+    const shirtTail=[[1.007,.113,-.092,.087],[1.033,.121,-.109,.089],
+      ...profiles.filter(([y])=>y>=1.065).map(([y,w,f,b])=>[y,w*.95,f*.96,b*.92])]
+    jacketArc(navy,shirtTail)
+  }else{
+    jacketArc(navy,profiles)
+    jacketArc(white,[[.904,.178,-.171,.155],[.911,.175,-.168,.152]],-.001)
+  }
+  // Separate white shirt torso: the curves are offset behind the coat
+  // and only show through its actual opening.
+  const shirtRows=[.986,1.023,1.064,1.082,1.110,1.150,1.190,1.230,1.275,1.310,1.330]
+  const shirt=shirtRows.map(y=>Array.from({length:17},(_,i)=>{
+    const x=(i/8-1)*(opening(y)+.018)
+    const p=[mid+x,y,front(x,y)+.009]
+    return white.v(p,core(p))
+  }))
+  if(!summer)for(let k=1;k<shirt.length;k++)for(let i=0;i<16;i++)white.quad(shirt[k-1][i],shirt[k][i],shirt[k][i+1],shirt[k-1][i+1])
+  if(!summer)for(const side of [-1,1]){
+    const line=Array.from({length:41},(_,i)=>{
+      const y=blend(.907,1.328,i/40),x=side*opening(y)
+      return [x,x+side*.0037].map(v=>{
+        const p=[mid+v,y,front(v,y)-.0018]
+        return white.v(p,core(p))
+      })
+    })
+    for(let k=1;k<line.length;k++)white.quad(line[k-1][0],line[k][0],line[k][1],line[k-1][1])
+  }
 
   // The inner collar bridges the skin at the base of the neck and the
   // blazer opening. Its weight blends into the neck rather than floating
@@ -260,9 +304,12 @@ export function addHeroineOutfit(j,bin,d){
       const chest=1-smooth((x-.104)/.094),lower=smooth((x-.289)/.078)
       return m.v(p,[['chest',chest],[label+'UpperArm',(1-chest)*(1-lower)],[label+'LowerArm',(1-chest)*lower]])
     }
-    ring(armShape,24,sleeve,navy,side>0)
-    ring([[.523,1.263,.027,.030,-.011],[.535,1.263,.025,.028,-.012]],24,sleeve,white,side>0)
-    ring([[.513,1.263,.029,.031,-.011],[.523,1.263,.028,.031,-.011]],24,sleeve,seam,side>0)
+    ring(summer?armShape.slice(0,5):armShape,24,sleeve,navy,side>0)
+    if(summer)ring([[.216,1.265,.043,.046,.001],[.227,1.265,.042,.046,.001]],24,sleeve,white,side>0)
+    else{
+      ring([[.523,1.263,.027,.030,-.011],[.535,1.263,.025,.028,-.012]],24,sleeve,white,side>0)
+      ring([[.513,1.263,.029,.031,-.011],[.523,1.263,.028,.031,-.011]],24,sleeve,seam,side>0)
+    }
     const l=world(bone(label+'UpperLeg')),w=l[0]-mid
     // Opaque separate short legs, fully above the skirt hem in rest pose.
     const legRows=[[.915,w*.83,.061,.079,-.009],[.891,w*.87,.066,.080,-.010],[.860,w*.96,.069,.080,-.011],[.832,w,.064,.074,-.009],[.813,w*.99,.061,.069,-.009]]
@@ -293,20 +340,20 @@ export function addHeroineOutfit(j,bin,d){
       }
     }
   }
-  panel(white,[[0,1.090],[-.047,1.236],[-.041,1.328],[0,1.324],[.041,1.328],[.047,1.236]],.003)
   for(const side of [-1,1]){
     const x=(a)=>a*side
-    panel(white,[[x(.004),1.323],[x(.037),1.331],[x(.049),1.297],[x(.019),1.264]],.009)
-    panel(lapel,[[x(.01),1.092],[x(.066),1.175],[x(.104),1.256],[x(.072),1.264],[x(.045),1.325],[x(.043),1.236]],.007)
-    panel(white,[[x(.01),1.091],[x(.014),1.096],[x(.105),1.257],[x(.101),1.257]],.010)
+    panel(white,[[x(.003),1.322],[x(.029),1.329],[x(.034),1.300],[x(.017),1.268]],-.002)
+    if(!summer){
+    panel(lapel,[[x(.010),1.092],[x(.065),1.175],[x(.102),1.251],[x(.070),1.261],[x(.048),1.309],[x(.049),1.231]],.0035)
     panel(seam,[[x(.037),.987],[x(.117),1.005],[x(.117),1.023],[x(.037),1.004]],.004)
     panel(lapel,[[x(.037),.999],[x(.117),1.017],[x(.117),1.028],[x(.037),1.011]],.006)
     panel(white,[[x(.037),1.000],[x(.117),1.017],[x(.117),1.022],[x(.037),1.005]],.009)
-    panel(ribbon,[[x(.004),1.231],[x(.052),1.264],[x(.053),1.221],[x(.036),1.212]],.012)
-    panel(ribbon,[[x(.003),1.231],[x(.032),1.215],[x(.043),1.181],[x(.029),1.186],[x(.025),1.175]],.008)
+    }
+    panel(ribbon,[[x(.004),1.231],[x(.052),1.264],[x(.053),1.221],[x(.036),1.212]],.004)
+    panel(ribbon,[[x(.003),1.231],[x(.032),1.215],[x(.043),1.181],[x(.029),1.186],[x(.025),1.175]],-.002)
   }
-  panel(ribbon,[[-.013,1.222],[.013,1.222],[.012,1.246],[-.012,1.246]],.016)
-  for(const y of [1.045,.993,.944])panel(bronze,Array.from({length:10},(_,i)=>{
+  panel(ribbon,[[-.013,1.222],[.013,1.222],[.012,1.246],[-.012,1.246]],.007)
+  if(!summer)for(const y of [1.045,.993,.944])panel(bronze,Array.from({length:10},(_,i)=>{
     const a=i*Math.PI/5;return [.004+Math.sin(a)*.008,y+Math.cos(a)*.008]
   }),.006)
   const hair=hairPoints(j,bin)
@@ -334,7 +381,8 @@ export function addHeroineOutfit(j,bin,d){
     const [x,y,z]=center,c=m.v([x,y,z-.004].map((x,k)=>x+bowDelta[k]),[['head',1]])
     for(let i=0;i<10;i++)m.indices.push(c,points[i],points[(i+1)%10])
   }
-  const a=d.authoredHair===1?-.094:.082,side=Math.sign(a)
+  if(d.authoredAccessory===1){
+  const a=usesLongDonor(d.authoredHair)?-.094:.082,side=Math.sign(a)
   const anchor=surface(a-side*.031,1.536,.021)
   bowDelta=[anchor[0]-a,anchor[1]-1.530,anchor[2]-.017]
   // Folded ribbon uses curved closed loops, not a quad billboard.
@@ -356,6 +404,13 @@ export function addHeroineOutfit(j,bin,d){
   function sinEase(t){return Math.sin(t*Math.PI*.5)}
   headPatch(pin,[[a,1.539,-.014],[a+side*.034,1.496,.009],[a+side*.048,1.448,.016],[a+side*.028,1.464,.016],[a+side*.019,1.458,.012]])
   headPatch(pin,[[a,1.537,-.012],[a-side*.013,1.497,.010],[a+side*.012,1.459,.010],[a+side*.020,1.486,.010]])
+  for(const s of [-1,1])headPatch(pin,[
+    [a-.018,1.478-.012*s,-.080],[a-.015,1.475-.012*s,-.083],
+    [a+.019,1.478+.012*s,-.079],[a+.016,1.482+.012*s,-.077]],'pin')
+  headPatch(pin,[[a-.010,1.512,-.020],[a+.013,1.512,-.020],[a+.013,1.542,-.016],[a-.010,1.541,-.016]])
+  headPatch(bronze,[[a+side*.023,1.520,-.041],[a+side*.026,1.520,-.041],[a+side*.042,1.444,-.055],[a+side*.039,1.444,-.055]])
+  star(bronze,[a+side*.040,1.440,-.056],.018)
+  }
   const tuft=Array.from({length:18},(_,k)=>{
     const t=k/17,rx=.0038*(1-t)+.0006,angle=Math.PI*1.45*t
     const x=-.010+Math.sin(angle)*.023,y=1.600+Math.sin(t*Math.PI*.84)*.049,z=-.011-.026*t
@@ -364,18 +419,12 @@ export function addHeroineOutfit(j,bin,d){
     })
   })
   for(let k=1;k<tuft.length;k++)for(let i=0;i<8;i++)wisp.quad(tuft[k-1][i],tuft[k][i],tuft[k][(i+1)%8],tuft[k-1][(i+1)%8])
-  headPatch(pin,[[a-.010,1.512,-.020],[a+.013,1.512,-.020],[a+.013,1.542,-.016],[a-.010,1.541,-.016]])
-  headPatch(bronze,[[a+side*.023,1.520,-.041],[a+side*.026,1.520,-.041],[a+side*.042,1.444,-.055],[a+side*.039,1.444,-.055]])
-  star(bronze,[a+side*.040,1.440,-.056],.018)
-  for(const s of [-1,1])headPatch(pin,[
-    [a-.018,1.478-.012*s,-.080],[a-.015,1.475-.012*s,-.083],
-    [a+.019,1.478+.012*s,-.079],[a+.016,1.482+.012*s,-.077]],'pin')
   // Small geometric crest on the chest, not a borrowed school logo.
   const crest=Array.from({length:10},(_,i)=>{
     const a=i*Math.PI/5,r=i%2?.006:.014
     return [.081+Math.sin(a)*r,1.190+Math.cos(a)*r]
   })
-  for(let i=0;i<crest.length;i++)panel(bronze,[[.081,1.190],crest[i],crest[(i+1)%crest.length]],.012)
+  if(!summer)for(let i=0;i<crest.length;i++)panel(bronze,[[.081,1.190],crest[i],crest[(i+1)%crest.length]],.012)
   // Keep shoes, hair springs, skin and expressions; replace the
   // source top/neck and the donor's blue clip with our authored geometry.
   for(const mesh of meshes)mesh.primitives=mesh.primitives.filter(p=>{
@@ -408,7 +457,7 @@ export function addHeroineOutfit(j,bin,d){
   // Add garnishes to the same rest skin as the torso. That makes exported
   // VRM, animation, body sculpt and live preview use the same deformation.
   const mesh=meshes.length
-  meshes.push({name:'MW original blazer, skort lining and star',primitives:pieces.map(p=>p.flush())})
+  meshes.push({name:summer?'MW original summer shirt and skort':'MW original blazer, skort lining and star',primitives:pieces.filter(p=>p.indices.length).map(p=>p.flush())})
   j.scenes[j.scene||0].nodes.push(j.nodes.length)
   j.nodes.push({name:'MW original heroine outfit',mesh,skin:j.nodes[bodyNodeId].skin})
   const out=new Uint8Array(Math.ceil(length/4)*4)

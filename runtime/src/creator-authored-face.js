@@ -14,8 +14,8 @@ const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0)
 
 export function sculptAuthoredFace(j,bin,d){
   const jaw=signed(d.jaw),mouth=signed(d.lips),nose=signed(d.nose)
-  const eyeWidth=signed(d.authoredEyeWidth),eyeHeight=signed(d.authoredEyeHeight),eyeTilt=signed(d.authoredEyeTilt)
-  const editEyes=!!(eyeWidth||eyeHeight||eyeTilt)
+  const eyeWidth=signed(d.authoredEyeWidth),eyeHeight=signed(d.authoredEyeHeight),eyeTilt=signed(d.authoredEyeTilt),eyeGap=signed(d.authoredEyeGap)
+  const editEyes=!!(eyeWidth||eyeHeight||eyeTilt||eyeGap)
   const browShape=d.authoredBrowShape||0
   if(!jaw&&!mouth&&!nose&&!editEyes&&!browShape)return
   const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
@@ -88,7 +88,7 @@ export function sculptAuthoredFace(j,bin,d){
       const wy=smooth((halfY*2.9-Math.abs(dy))/(halfY*1.7))
       const wz=smooth((front*(z-center[2])+size*.64)/(size*.36))
       const w=wx*wy*wz
-      nx+=dx*eyeWidth*.14*w
+      nx+=(dx*eyeWidth*.14+side*eyeGap*.0034)*w
       ny+=(dy*eyeHeight*.20+dx*side*eyeTilt*.19)*w
     }
     return [nx,ny,z]
@@ -148,4 +148,25 @@ export function sculptAuthoredFace(j,bin,d){
     write3(a,delta.map((v,i)=>v.every(x=>x===0)?v:sub(transforms[i](add(baseN[i],v)),normals[i])))
   }
   write3(pos,changed);write3(normal,normals)
+  if(eyeGap){
+    const vrm=j.extensions.VRM,seen=new Set()
+    const nodes=new Map(['leftEye','rightEye'].map(name=>{
+      const id=vrm.humanoid.humanBones.find(h=>h.bone===name)?.node
+      const node=j.nodes[id]
+      if(!node?.translation)throw Error('Missing pinned eye pivot')
+      const dx=Math.sign(node.translation[0])*eyeGap*.0034
+      node.translation[0]+=dx
+      return [id,dx]
+    }))
+    for(const skin of j.skins){
+      if(seen.has(skin.inverseBindMatrices))continue
+      seen.add(skin.inverseBindMatrices)
+      const a=access(skin.inverseBindMatrices,'MAT4',[5126],64)
+      skin.joints.forEach((id,i)=>{
+        if(!nodes.has(id))return
+        const at=a.start+i*a.stride,dx=nodes.get(id)
+        for(let k=0;k<3;k++)view.setFloat32(at+48+k*4,view.getFloat32(at+48+k*4,true)-dx*view.getFloat32(at+k*4,true),true)
+      })
+    }
+  }
 }
