@@ -1,3 +1,4 @@
+import {addHeroineOutfit,draftTitle,projectRights} from './creator-heroine-outfit.js'
 import {composeAuthoredParts} from './creator-authored-parts.js'
 import {sculptAuthoredBody} from './creator-authored-body.js'
 import {sculptAuthoredFace} from './creator-authored-face.js'
@@ -28,7 +29,9 @@ export function parseAuthored(bytes,edited=false){
   if(binLength%4!==0||v.getUint32(24+n,true)!==0x004e4942||off+binLength!==bytes.length)throw Error('Invalid base chunks')
   let doc
   try{doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(20,20+n)))}catch{throw Error('Invalid base JSON')}
-  if(doc?.extensions?.VRM?.meta?.licenseName!=='CC0'||(!edited&&!['Sendagaya Shibu','Sakurada Fumiriya','Sendagaya Shino','HairSample_Male'].includes(doc.extensions.VRM.meta.title)))throw Error('Unverified CC0 base metadata')
+  const meta=doc?.extensions?.VRM?.meta
+  const mixed=edited&&meta?.title===draftTitle&&meta?.licenseName==='Other'&&meta?.otherLicenseUrl===projectRights
+  if(!mixed&&(meta?.licenseName!=='CC0'||(!edited&&!['Sendagaya Shibu','Sakurada Fumiriya','Sendagaya Shino','HairSample_Male'].includes(meta.title))))throw Error('Unverified CC0 base metadata')
   return {doc,bin:bytes.subarray(off)}
 }
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
@@ -219,6 +222,8 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
       m.pbrMetallicRoughness.baseColorFactor=[...c,old[3]]
     })
   }
+  const originalOutfit=!male&&d.authoredOutfit===2
+  if(originalOutfit)bin=addHeroineOutfit(j,bin,d)
   // A shared scene wrapper scales the entire skeleton and its meshes
   // together, preserving skin-space relationships.
   const bodyLengthDelta=sculptAuthoredBody(j,bin,d)
@@ -231,6 +236,11 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
   vrm.meta.title='Meme Walker CC0 base edit'
   vrm.meta.author='pixiv Inc.; edited in Meme Walker'
   vrm.meta.reference=sourceTitle+((sourceTitle==='Sendagaya Shibu'&&(d.authoredHair===1||d.authoredOutfit===1))?' + Sendagaya Shino':(male&&(d.authoredMaleHair===1||d.authoredMaleOutfit===1))?' + HairSample_Male':'')+' / VRoid Studio beta / CC0'
+  if(originalOutfit){
+    Object.assign(vrm.meta,{title:draftTitle,author:'pixiv Inc. (CC0 base); Meme Walker (original outfit and pin)',
+      licenseName:'Other',otherLicenseUrl:projectRights,otherPermissionUrl:projectRights,commercialUssageName:'Disallow'})
+    vrm.meta.reference+='; original outfit and pin are not CC0'
+  }
   const json=new TextEncoder().encode(JSON.stringify(j)),n=Math.ceil(json.length/4)*4
   const out=new Uint8Array(28+n+bin.length),v=new DataView(out.buffer)
   for(const [i,x] of [[0,0x46546c67],[4,2],[8,out.length],[12,n],[16,0x4e4f534a],[20+n,bin.length],[24+n,0x004e4942]])v.setUint32(i,x,true)

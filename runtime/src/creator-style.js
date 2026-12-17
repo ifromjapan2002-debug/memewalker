@@ -52,7 +52,7 @@ input[type=text]{width:100%;font-size:16px;user-select:text}
 .tiles button[aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--green);color:var(--green)}
 .tiles svg{width:32px;height:20px}
 .tiles path{stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
-.options button{padding-inline:4px}
+.options button{padding-inline:4px;min-width:0;white-space:normal;overflow-wrap:anywhere}
 @media (max-width:345px){.options button{font-size:12px;padding-inline:3px}}
 .swatch{background:var(--tone);width:30px;height:30px;min-height:30px;max-width:36px;border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff2e}
 .swatch[aria-pressed="true"]{outline:2px solid var(--green);outline-offset:2px}

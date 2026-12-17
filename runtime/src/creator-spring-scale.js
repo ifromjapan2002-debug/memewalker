@@ -1,8 +1,9 @@
+import {draftTitle} from './creator-heroine-outfit.js'
 // three-vrm 3.4.2 transforms sphere offsets and tail lengths into world
 // space, but compares both radii as raw distances. The authored VRM 0
 // rigs use uniform scale. Cache their source values once per actor.
 export function authoredSpringScale(vrm) {
-  if (vrm?.meta?.metaVersion !== '0' || vrm.meta.title !== 'Meme Walker CC0 base edit') return
+  if (vrm?.meta?.metaVersion !== '0' || !['Meme Walker CC0 base edit',draftTitle].includes(vrm.meta.title)) return
   const springs = vrm.springBoneManager
   const radii = []
   function capture(node, target, key) {

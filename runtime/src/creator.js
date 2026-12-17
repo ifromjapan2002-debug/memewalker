@@ -304,7 +304,7 @@ export async function openCreator({count=1,target=0}={}){
     editor.replaceChildren()
     for(const b of tabs.children)b.setAttribute('aria-current',b.id==='tab-'+tab)
     if(key==='base'){
-      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>CC0 実メッシュは旧ベータ版サンプル由来の試作です（VRM 0.x）。独自生成プリセットは VRM 1.0。ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p><details><summary>同梱モデルの素材と利用条件</summary><p>旧ベータ版で個別にCC0公開された Sendagaya Shibu、Sendagaya Shino、Sakurada Fumiriya、HairSample_Male（pixiv Inc.）を使用。CC0の範囲で改変・商用利用・再配布が可能です。VRoid公式アプリや提携製品ではありません。</p><p>外部から読み込んだモデルやモーションの利用条件は素材ごとに異なります。</p></details>'
+      editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>CC0 実メッシュは旧ベータ版サンプル由来の試作です（VRM 0.x）。独自生成プリセットは VRM 1.0。ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p><details><summary>同梱モデルの素材と利用条件</summary><p>旧ベータ版で個別にCC0公開された Sendagaya Shibu、Sendagaya Shino、Sakurada Fumiriya、HairSample_Male（pixiv Inc.）を使用。CC0の範囲で改変・商用利用・再配布が可能です。VRoid公式アプリや提携製品ではありません。</p><p>自作ブレザー・スカパン内側・星飾りはCC0素材ではありません。元のCC0素材の利用条件は変わりません。外部素材は個別の利用条件を確認してください。</p></details>'
       visiblePresets.forEach(([name,d,i])=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
     }else if(key==='records')showLibrary()
     else if(session.style.assetBase!==0){

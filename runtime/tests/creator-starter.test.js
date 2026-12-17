@@ -37,8 +37,8 @@ test('eye and brow tiles deform both CC0 faces and reach the preview geometry ke
       assert.equal(edited.doc.extensions.VRM.humanoid.humanBones.length,parseAuthored(bytes).doc.extensions.VRM.humanoid.humanBones.length)
     }
     const choices=wardrobeChoices(id===2)
-    assert.equal(choices.length,4)
-    assert.deepEqual(choices.map(([,d])=>d[id===2?'authoredMaleOutfit':'authoredOutfit']),[0,1,id===2?0:1,1])
+    assert.equal(choices.length,id===2?4:5)
+    assert.deepEqual(choices.map(([,d])=>d[id===2?'authoredMaleOutfit':'authoredOutfit']),id===2?[0,1,0,1]:[0,1,1,1,2])
   }
 })
 
@@ -57,4 +57,28 @@ test('starter texture repack preserves all non-image buffer bytes and CC0 proven
     if(ids.has(i))assert.deepEqual(slice(b.bin,v),new Uint8Array([1,2,3]))
     else assert.deepEqual(slice(b.bin,v),slice(a.bin,a.doc.bufferViews[i]))
   })
+})
+
+test('original heroine uniform preserves rig and skin, replaces the sample top and pin, and distinguishes licence scopes',()=>{
+  setAuthoredBase(authoredBytes(),1);setAuthoredBase(authoredDonorBytes(),3)
+  const mixed=avatarBytes(heroineDraft),{doc,bin}=parseAuthored(mixed,true)
+  const plain=parseAuthored(avatarBytes({...heroineDraft,authoredOutfit:0}),true).doc
+  const original=doc.nodes.find(n=>n.name==='MW original heroine outfit')
+  assert.ok(original)
+  assert.deepEqual(doc.extensions.VRM.humanoid,plain.extensions.VRM.humanoid)
+  assert.deepEqual(doc.extensions.VRM.blendShapeMaster,plain.extensions.VRM.blendShapeMaster)
+  assert.ok(!doc.meshes.flatMap(m=>m.primitives).some(p=>/_(Tops|AccessoryNeck|Bottoms)_.*_CLOTH|_HAIR_02$/i.test(doc.materials[p.material].name)))
+  const garments=doc.meshes[original.mesh].primitives
+  assert.ok(garments.some(p=>doc.materials[p.material].name.includes('Inner shorts')))
+  assert.ok(garments.some(p=>doc.materials[p.material].name.includes('Navy hair ribbon')))
+  assert.equal(plain.extensions.VRM.meta.licenseName,'CC0')
+  assert.equal(doc.extensions.VRM.meta.licenseName,'Other')
+  assert.match(doc.extensions.VRM.meta.otherLicenseUrl,/COPYRIGHT\.md$/)
+  assert.throws(()=>parseAuthored(mixed),/Unverified CC0/)
+  for(const p of garments){
+    const a=doc.accessors[p.attributes.WEIGHTS_0],v=doc.bufferViews[a.bufferView]
+    const weights=new Float32Array(bin.buffer,bin.byteOffset+v.byteOffset,a.count*4)
+    for(let i=0;i<weights.length;i+=4)assert.ok(Math.abs(weights[i]+weights[i+1]+weights[i+2]+weights[i+3]-1)<1e-6)
+  }
+  assert.doesNotThrow(()=>avatarBytes({...heroineDraft,authoredShoulders:100,authoredWaist:-100,authoredHipWidth:100,authoredLegLength:100}))
 })

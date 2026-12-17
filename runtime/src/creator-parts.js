@@ -6,7 +6,7 @@ export const parts = {
   authoredMaleOutfit:['元のベスト','パーカー（CC0）'],
   authoredBottomMode:['上衣と同じ','個別指定'],
   authoredHair:['元のボブ','ロング（CC0）'],
-  authoredOutfit:['元の衣装','別衣装（CC0）'],
+  authoredOutfit:['元の衣装','別衣装（CC0）','紺ブレザー＋スカパン'],
   bodyProfile:['従来','自然な人体','一体型','独立素体'],
   faceBasis:['従来の顔','基準メッシュ'],
   assetBase:['独自生成','CC0 実メッシュ','CC0 男性実メッシュ'],
@@ -65,10 +65,10 @@ presets.push(['CC0 男性・試作',{...defaults,assetBase:2,height:185,heads:7,
 // The approved concept is the art direction; this is an editable 3D draft
 // built on the documented CC0 meshes, not a reconstruction of the image.
 export const heroineDraft = Object.freeze({
-  ...presets[7][1],height:160,authoredHair:1,authoredLongLength:108,authoredOutfit:1,
-  hair:'#f5cf78',iris:'#6aaf8f',jacketColor:'#576d9f',trim:'#a8445c',
-  authoredBottomMode:1,authoredBottom:'#637695',authoredEyeWidth:12,
-  authoredEyeHeight:18,authoredEyeTilt:-12,authoredBrowShape:2,jaw:-18
+  ...presets[7][1],height:160,authoredHair:1,authoredLongLength:108,authoredOutfit:2,
+  hair:'#f5cf78',iris:'#60db92',jacketColor:'#263758',trim:'#802943',
+  authoredBottomMode:1,authoredBottom:'#637695',authoredEyeWidth:16,
+  authoredEyeHeight:30,authoredEyeTilt:-6,authoredBrowShape:2,jaw:-13,nose:-16,lips:12
 })
 export const visiblePresets = [
   ['ヒロイン・3D試作',heroineDraft,'heroine'],...presets.slice(6).map(([name,d],i)=>[name,d,i+6])
@@ -85,7 +85,8 @@ export function wardrobeChoices(male){
     [male?'ベスト':'制服',{[top]:0,jacketColor:'#ffffff',trim:'#ffffff',authoredBottomMode:0,authoredBottom:'#ffffff'}],
     [male?'パーカー':'リボン制服',{[top]:1,jacketColor:'#ffffff',trim:'#ffffff',authoredBottomMode:0,authoredBottom:'#ffffff'}],
     ['ネイビー配色',{[top]:male?0:1,jacketColor:'#576d9f',trim:'#a8445c',authoredBottomMode:1,authoredBottom:'#637695'}],
-    ['セージ配色',{[top]:1,jacketColor:'#8fb59f',trim:'#fff0cf',authoredBottomMode:1,authoredBottom:'#9c8c75'}]
+    ['セージ配色',{[top]:1,jacketColor:'#8fb59f',trim:'#fff0cf',authoredBottomMode:1,authoredBottom:'#9c8c75'}],
+    ...(male?[]:[['紺ブレザー',{[top]:2,jacketColor:heroineDraft.jacketColor,trim:heroineDraft.trim,authoredBottomMode:1,authoredBottom:heroineDraft.authoredBottom}]])
   ]
 }
 export function settings(raw={}) {
