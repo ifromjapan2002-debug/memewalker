@@ -1,6 +1,7 @@
 // Meme Walker original garment/accessory geometry, fitted to the pinned
 // Shibu rest rig. No model/texture taken from another character.
 import {BufferGeometry,Float32BufferAttribute} from 'three'
+import {rgbaPng} from './creator-texture.js'
 export const projectRights='https://github.com/ifromjapan2002-debug/memewalker/blob/development/astra-native/COPYRIGHT.md'
 const clamp=(n,lo=0,hi=1)=>Math.max(lo,Math.min(hi,n))
 const blend=(a,b,t)=>a+(b-a)*t
@@ -17,8 +18,8 @@ const profiles=[
   [.904,.177,-.170,.154],[.929,.169,-.160,.144],[.982,.146,-.144,.117],
   [1.023,.134,-.136,.101],[1.065,.119,-.130,.087],[1.115,.125,-.140,.082],
   [1.157,.137,-.147,.083],[1.197,.148,-.143,.082],[1.237,.156,-.125,.080],
-  [1.268,.151,-.102,.079],[1.291,.135,-.080,.076],[1.312,.084,-.064,.071],
-  [1.332,.049,-.050,.066]
+  [1.268,.143,-.101,.077],[1.291,.118,-.079,.072],[1.313,.074,-.062,.064],
+  [1.332,.043,-.047,.056]
 ]
 function profile(y){
   const i=profiles.findIndex(a=>a[0]>=y)
@@ -50,6 +51,40 @@ function sweepFringe(j,bin){
     }
     a.min=lo;a.max=hi
   }
+}
+
+// Redraw the referenced pale mint iris instead of darkening the existing
+// CC0 amber/indigo iris. Atlas is authored here with the source's UV islands.
+export function heroineIrisPng(color){
+  const width=256,height=128,rgba=new Uint8Array(width*height*4)
+  const base=hex(color,'#93d6ab').slice(1).match(/../g).map(s=>parseInt(s,16))
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const xx=((x+.5)%128-64)/29,yy=(y+.5-64)/33
+    const r=Math.hypot(xx,yy),angle=Math.atan2(yy,xx),i=(y*width+x)*4
+    const light=smooth((yy+.67)/1.28),rim=smooth((r-.86)/.16)
+    const flecks=(Math.cos(angle*29)+Math.sin(angle*19+r*14))*.023
+    const shade=base.map((v,k)=>blend(v*.41+[4,9,13][k],v*.84+[44,40,23][k],light+flecks))
+    const pupil=1-smooth((Math.hypot(xx/.36,(yy+.02)/.43)-.87)/.22)
+    const glint=1-smooth((Math.hypot((xx+.39)/.15,(yy+.44)/.16)-.76)/.31)
+    const small=.7*(1-smooth((Math.hypot((xx-.39)/.10,(yy-.38)/.09)-.60)/.45))
+    for(let k=0;k<3;k++)rgba[i+k]=clamp(blend(blend(blend(shade[k],[29,57,51][k],rim),[21,37,31][k],pupil),[251,255,243][k],Math.max(glint,small)),0,255)
+    rgba[i+3]=Math.round(255*(1-smooth((r-.965)/.07)))
+  }
+  return rgbaPng(width,height,rgba)
+}
+function hairPoints(j,bin){
+  const mesh=j.meshes.find(m=>m.name==='MW Shino long hair')||j.meshes[2]
+  const ids=new Set(mesh.primitives.filter(p=>!/_HAIR_02$/i.test(j.materials[p.material].name)).map(p=>p.attributes.POSITION))
+  const v=new DataView(bin.buffer,bin.byteOffset,bin.byteLength),points=[]
+  for(const id of ids){
+    const a=j.accessors[id],b=j.bufferViews[a.bufferView],start=(b.byteOffset||0)+(a.byteOffset||0),stride=b.byteStride||12
+    for(let i=0;i<a.count;i++){
+      const t=start+i*stride
+      const p=[0,4,8].map(k=>v.getFloat32(t+k,true))
+      if(p[1]>1.435)points.push(p)
+    }
+  }
+  return points
 }
 
 export function addHeroineOutfit(j,bin,d){
@@ -85,6 +120,20 @@ export function addHeroineOutfit(j,bin,d){
     }
     j.accessors.push(rec);return id
   }
+  const png=heroineIrisPng(d.iris)
+  const bufferView=j.bufferViews.length
+  j.bufferViews.push({buffer:0,byteOffset:length,byteLength:png.length})
+  chunked.push(png);length+=png.length
+  const image=j.images.length,texture=j.textures.length
+  j.images.push({name:'MW original mint iris',mimeType:'image/png',bufferView})
+  j.textures.push({source:image,sampler:j.textures[9].sampler})
+  const iris=j.materials.findIndex(m=>/EyeIris/i.test(m.name)),iv=vrm.materialProperties[iris]
+  const mat=j.materials[iris]
+  mat.pbrMetallicRoughness.baseColorTexture={index:texture}
+  mat.pbrMetallicRoughness.baseColorFactor=[1,1,1,1]
+  iv.textureProperties._MainTex=iv.textureProperties._ShadeTexture=texture
+  iv.vectorProperties._Color=[1,1,1,1];iv.vectorProperties._ShadeColor=[.94,.94,.94,1]
+  iv.vectorProperties._EmissionColor=[.04,.06,.05,1]
   function fabric(name,color,roughness=.94,metallic=0){
     const k=j.materials.length
     j.materials.push({name,doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[...rgb(color),1],roughnessFactor:roughness,metallicFactor:metallic}})
@@ -138,6 +187,11 @@ export function addHeroineOutfit(j,bin,d){
     const hip=1-smooth((y-.955)/.100),chest=smooth((y-1.036)/.145)
     const shoulder=smooth((Math.abs(x-mid)-.058)/.095)*smooth((y-1.185)/.08)*.35
     const side=x<mid?'left':'right'
+    const tail=.19*smooth((.985-y)/.081)
+    if(tail){
+      const left=smooth((-x+mid+.06)/.12)
+      return [['hips',hip-tail],['spine',1-hip],['leftUpperLeg',tail*left],['rightUpperLeg',tail*(1-left)]]
+    }
     return [['hips',hip],['spine',Math.max(0,1-hip-chest)],['chest',chest-shoulder],[side+'UpperArm',shoulder]]
   }
   const ring=(rows,n,make,part,rev=false)=>{
@@ -156,6 +210,12 @@ export function addHeroineOutfit(j,bin,d){
     return m.v(p,core(p))
   },white,true)
 
+  // The inner collar bridges the skin at the base of the neck and the
+  // blazer opening. Its weight blends into the neck rather than floating
+  // independently on a planar bib.
+  ring([[1.319,.046,-.052,.058],[1.333,.044,-.049,.056],[1.346,.039,-.044,.053]],32,
+    (m,[y,w,f,b],a)=>m.v([mid+Math.sin(a)*w,y,(f+b)/2+Math.cos(a)*(f-b)/2],
+      [['neck',.36+.20*smooth((y-1.321)/.025)],['chest',.64-.20*smooth((y-1.321)/.025)]]),white,true)
   const skirtRows=[[1.035,.126,.107],[1.01,.132,.118],[.948,.151,.133],
     [.889,.174,.150],[.821,.187,.159],[.764,.196,.165],[.754,.198,.166],
     [.745,.200,.167],[.736,.201,.168],[.723,.204,.169]]
@@ -164,22 +224,40 @@ export function addHeroineOutfit(j,bin,d){
       const fac=clamp((1.035-y)/.312)
       const fold=[0,.96,.53,-.45][Math.round(a/(2*Math.PI)*96)%4]*(.003+.008*fac)
       const x=Math.sin(a)*(rx+fold),z=-.002+Math.cos(a)*(rz+fold)
-      const leg=.94*smooth((1.025-y)/.28)
+      const facing=smooth((.09-z)/.165)
+      const leg=(.72+.26*facing)*smooth((1.006-y)/.244)
       const left=smooth((-x+.07)/.140)
       return m.v([mid+x,y,z],[['hips',1-leg],['leftUpperLeg',leg*left],['rightUpperLeg',leg*(1-left)]])
     },i===6||i===8?white:skirt,false)
   }
 
+  // Single continuous waistband/seat shell before splitting into the legs:
+  // covers the rear and crotch even when the legs rotate independently.
+  ring([[.989,.124,.101],[.958,.135,.114],[.925,.144,.119],[.894,.140,.117],[.865,.128,.104]],
+    40,(m,[y,rx,rz],a)=>{
+      const x=Math.sin(a)*rx,z=.005+Math.cos(a)*rz
+      const l=.43*smooth((.937-y)/.082),left=smooth((-x+.052)/.104)
+      return m.v([mid+x,y,z],[['hips',1-l],['leftUpperLeg',l*left],['rightUpperLeg',l*(1-left)]])
+    },shorts,false)
+  const crotchGrid=[]
+  for(let i=0;i<=10;i++){
+    const t=i/10,z=blend(-.076,.106,t),y=.855+.031*(2*t-1)**2
+    const w=.032+.020*(2*t-1)**2
+    crotchGrid.push([-1,1].map(side=>shorts.v([mid+side*w,y,z],
+      [['hips',.52],[side<0?'leftUpperLeg':'rightUpperLeg',.48]])))
+  }
+  for(let i=1;i<crotchGrid.length;i++)shorts.quad(crotchGrid[i-1][0],crotchGrid[i-1][1],crotchGrid[i][1],crotchGrid[i][0])
+
   for(const side of [-1,1]){
     const label=side<0?'left':'right'
     const armShape=[
-      [.112,1.268,.055,.056,.007],[.143,1.270,.049,.053,.005],[.185,1.267,.043,.048,.002],
+      [.085,1.268,.032,.036,.008],[.108,1.269,.040,.041,.007],[.137,1.268,.045,.048,.004],[.178,1.267,.041,.045,.002],
       [.224,1.265,.042,.045,.001],[.269,1.264,.038,.042,.003],[.307,1.264,.036,.040,.004],
       [.333,1.263,.037,.040,.005],[.366,1.263,.040,.041,.003],[.410,1.263,.038,.040,0],
       [.461,1.263,.034,.037,-.007],[.506,1.263,.029,.032,-.010],[.526,1.263,.027,.030,-.011]]
     const sleeve=(m,[x,y,ry,rz,z],theta)=>{
       const p=[mid+side*x,y+ry*Math.sin(theta),z+rz*Math.cos(theta)]
-      const chest=1-smooth((x-.103)/.089),lower=smooth((x-.289)/.078)
+      const chest=1-smooth((x-.104)/.094),lower=smooth((x-.289)/.078)
       return m.v(p,[['chest',chest],[label+'UpperArm',(1-chest)*(1-lower)],[label+'LowerArm',(1-chest)*lower]])
     }
     ring(armShape,24,sleeve,navy,side>0)
@@ -187,9 +265,9 @@ export function addHeroineOutfit(j,bin,d){
     ring([[.513,1.263,.029,.031,-.011],[.523,1.263,.028,.031,-.011]],24,sleeve,seam,side>0)
     const l=world(bone(label+'UpperLeg')),w=l[0]-mid
     // Opaque separate short legs, fully above the skirt hem in rest pose.
-    const legRows=[[.885,w*.81,.066,.080,-.009],[.848,w,.073,.084,-.011],[.814,w,.066,.078,-.009],[.779,w*.98,.062,.073,-.009],[.765,w*.97,.061,.070,-.009]]
+    const legRows=[[.915,w*.83,.061,.079,-.009],[.891,w*.87,.066,.080,-.010],[.860,w*.96,.069,.080,-.011],[.832,w,.064,.074,-.009],[.813,w*.99,.061,.069,-.009]]
     ring(legRows,24,(m,[y,x,rx,rz,z],a)=>{
-      const hip=.42*smooth((y-.813)/.072)
+      const hip=.67*smooth((y-.840)/.075)
       return m.v([mid+x+Math.sin(a)*rx,y,z+Math.cos(a)*rz],[['hips',hip],[label+'UpperLeg',1-hip]])
     },shorts,false)
   }
@@ -215,34 +293,50 @@ export function addHeroineOutfit(j,bin,d){
       }
     }
   }
-  panel(white,[[0,1.088],[-.048,1.236],[-.049,1.327],[0,1.317],[.049,1.327],[.048,1.236]],.007)
+  panel(white,[[0,1.090],[-.047,1.236],[-.041,1.328],[0,1.324],[.041,1.328],[.047,1.236]],.003)
   for(const side of [-1,1]){
     const x=(a)=>a*side
-    panel(lapel,[[x(.01),1.092],[x(.066),1.175],[x(.104),1.256],[x(.072),1.264],[x(.045),1.325],[x(.043),1.236]],.012)
-    panel(white,[[x(.01),1.091],[x(.014),1.096],[x(.105),1.257],[x(.101),1.257]],.016)
-    panel(seam,[[x(.037),.987],[x(.117),1.005],[x(.117),1.023],[x(.037),1.004]],.009)
-    panel(lapel,[[x(.037),.999],[x(.117),1.017],[x(.117),1.028],[x(.037),1.011]],.013)
-    panel(white,[[x(.037),1.000],[x(.117),1.017],[x(.117),1.022],[x(.037),1.005]],.016)
-    panel(ribbon,[[x(.004),1.231],[x(.052),1.264],[x(.053),1.221],[x(.036),1.212]],.026)
-    panel(ribbon,[[x(.003),1.231],[x(.032),1.215],[x(.043),1.181],[x(.029),1.186],[x(.025),1.175]],.018)
+    panel(white,[[x(.004),1.323],[x(.037),1.331],[x(.049),1.297],[x(.019),1.264]],.009)
+    panel(lapel,[[x(.01),1.092],[x(.066),1.175],[x(.104),1.256],[x(.072),1.264],[x(.045),1.325],[x(.043),1.236]],.007)
+    panel(white,[[x(.01),1.091],[x(.014),1.096],[x(.105),1.257],[x(.101),1.257]],.010)
+    panel(seam,[[x(.037),.987],[x(.117),1.005],[x(.117),1.023],[x(.037),1.004]],.004)
+    panel(lapel,[[x(.037),.999],[x(.117),1.017],[x(.117),1.028],[x(.037),1.011]],.006)
+    panel(white,[[x(.037),1.000],[x(.117),1.017],[x(.117),1.022],[x(.037),1.005]],.009)
+    panel(ribbon,[[x(.004),1.231],[x(.052),1.264],[x(.053),1.221],[x(.036),1.212]],.012)
+    panel(ribbon,[[x(.003),1.231],[x(.032),1.215],[x(.043),1.181],[x(.029),1.186],[x(.025),1.175]],.008)
   }
-  panel(ribbon,[[-.013,1.222],[.013,1.222],[.012,1.246],[-.012,1.246]],.032)
+  panel(ribbon,[[-.013,1.222],[.013,1.222],[.012,1.246],[-.012,1.246]],.016)
   for(const y of [1.045,.993,.944])panel(bronze,Array.from({length:10},(_,i)=>{
     const a=i*Math.PI/5;return [.004+Math.sin(a)*.008,y+Math.cos(a)*.008]
-  }),.012)
-  function headPatch(m,points){
-    const ids=points.map(p=>m.v(p,[['head',1]]))
+  }),.006)
+  const hair=hairPoints(j,bin)
+  function surface(x,y,wantZ){
+    let best=null,score=Infinity
+    for(const p of hair){
+      if(Math.abs(p[0]-x)>.044||Math.abs(p[1]-y)>.040)continue
+      const t=(p[0]-x)**2+(p[1]-y)**2+(wantZ===undefined?0:.24*(p[2]-wantZ)**2)
+      if(t<score){best=p;score=t}
+    }
+    return best||[x,y,wantZ??-.080]
+  }
+  let bowDelta=[0,0,0]
+  function headPatch(m,points,placement='bow'){
+    const ids=points.map(p=>m.v(placement==='pin'?
+      [p[0],p[1],surface(p[0],p[1],-.084)[2]-.004]:
+      p.map((x,k)=>x+bowDelta[k]),[['head',1]]))
     for(let i=1;i<ids.length-1;i++)m.indices.push(ids[0],ids[i],ids[i+1])
   }
   function star(m,center,r){
     const points=Array.from({length:10},(_,i)=>{
       const a=i*Math.PI/5,v=r*(i%2?.48:1)
-      return m.v([center[0]+Math.sin(a)*v,center[1]+Math.cos(a)*v,center[2]],[['head',1]])
+      return m.v([center[0]+Math.sin(a)*v,center[1]+Math.cos(a)*v,center[2]].map((x,k)=>x+bowDelta[k]),[['head',1]])
     })
-    const [x,y,z]=center,c=m.v([x,y,z-.004],[['head',1]])
+    const [x,y,z]=center,c=m.v([x,y,z-.004].map((x,k)=>x+bowDelta[k]),[['head',1]])
     for(let i=0;i<10;i++)m.indices.push(c,points[i],points[(i+1)%10])
   }
   const a=d.authoredHair===1?-.094:.082,side=Math.sign(a)
+  const anchor=surface(a-side*.031,1.536,.021)
+  bowDelta=[anchor[0]-a,anchor[1]-1.530,anchor[2]-.017]
   // Folded ribbon uses curved closed loops, not a quad billboard.
   for(const angle of [1.00,-.70]){
     const aim=[side*Math.cos(angle),Math.sin(angle)],normal=[-aim[1],aim[0]],rows=[]
@@ -251,7 +345,7 @@ export function addHeroineOutfit(j,bin,d){
       const y=1.542+aim[1]*l,x=a+aim[0]*l,z=.020-.02*Math.sin(Math.PI*t)
       rows.push(Array.from({length:12},(_,i)=>{
         const q=i*Math.PI/6
-        return pin.v([x+normal[0]*r*Math.cos(q),y+normal[1]*r*Math.cos(q),z+.010*Math.sin(q)*Math.sin(Math.PI*t)],[['head',1]])
+        return pin.v([x+normal[0]*r*Math.cos(q),y+normal[1]*r*Math.cos(q),z+.010*Math.sin(q)*Math.sin(Math.PI*t)].map((x,k)=>x+bowDelta[k]),[['head',1]])
       }))
     }
     for(let k=1;k<rows.length;k++)for(let i=0;i<12;i++)pin.quad(rows[k-1][i],rows[k][i],rows[k][(i+1)%12],rows[k-1][(i+1)%12])
@@ -275,7 +369,7 @@ export function addHeroineOutfit(j,bin,d){
   star(bronze,[a+side*.040,1.440,-.056],.018)
   for(const s of [-1,1])headPatch(pin,[
     [a-.018,1.478-.012*s,-.080],[a-.015,1.475-.012*s,-.083],
-    [a+.019,1.478+.012*s,-.079],[a+.016,1.482+.012*s,-.077]])
+    [a+.019,1.478+.012*s,-.079],[a+.016,1.482+.012*s,-.077]],'pin')
   // Small geometric crest on the chest, not a borrowed school logo.
   const crest=Array.from({length:10},(_,i)=>{
     const a=i*Math.PI/5,r=i%2?.006:.014
@@ -286,7 +380,30 @@ export function addHeroineOutfit(j,bin,d){
   // source top/neck and the donor's blue clip with our authored geometry.
   for(const mesh of meshes)mesh.primitives=mesh.primitives.filter(p=>{
     const n=j.materials[p.material].name
-    return !/_(Tops|AccessoryNeck|Bottoms)_.*_CLOTH|_HAIR_02$/i.test(n)
+    return !/_(Tops|AccessoryNeck|Bottoms)_.*_CLOTH|_HAIR_02$|EyeHighlight/i.test(n)
+  })
+  // Cull only triangles wholly inside the opaque waistband/seat region.
+  // This avoids the original skin flashing through the new short lining.
+  // Keep boundaries intact; do not erase thighs, neck or hands.
+  const body=meshes[1],view=new DataView(bin.buffer,bin.byteOffset,bin.length)
+  body.primitives=body.primitives.map(p=>{
+    if(!/_Body_.*_SKIN$/i.test(j.materials[p.material].name))return p
+    const a=j.accessors[p.indices],b=j.bufferViews[a.bufferView]
+    const v=j.accessors[p.attributes.POSITION],w=j.bufferViews[v.bufferView]
+    if(a.count%3||![5123,5125].includes(a.componentType)||v.componentType!==5126)return p
+    const stride=a.componentType===5125?4:2,from=(b.byteOffset||0)+(a.byteOffset||0)
+    const read=i=>stride===4?view.getUint32(from+i*stride,true):view.getUint16(from+i*stride,true)
+    const inside=i=>{
+      const at=(w.byteOffset||0)+(v.byteOffset||0)+i*(w.byteStride||12)
+      const x=view.getFloat32(at,true)-mid,y=view.getFloat32(at+4,true),z=view.getFloat32(at+8,true)-.005
+      return y>=.870&&y<=.982&&(x/.121)**2+(z/.094)**2<.94
+    }
+    const keep=[]
+    for(let i=0;i<a.count;i+=3){
+      const tri=[read(i),read(i+1),read(i+2)]
+      if(!tri.every(inside))keep.push(...tri)
+    }
+    return keep.length&&keep.length!==a.count?{...p,indices:arr(Uint16Array.from(keep),'SCALAR',1,34963)}:p
   })
   // Add garnishes to the same rest skin as the torso. That makes exported
   // VRM, animation, body sculpt and live preview use the same deformation.

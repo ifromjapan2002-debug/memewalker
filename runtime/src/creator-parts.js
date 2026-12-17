@@ -20,7 +20,7 @@ export const parts = {
   makeup:['なし','チーク','そばかす','リップ']
 }
 export const bounds = {
-  authoredShoulders:[-100,100,1],authoredWaist:[-100,100,1],authoredHipWidth:[-100,100,1],authoredLegLength:[-100,100,1],authoredEyeWidth:[-100,100,1],authoredEyeHeight:[-100,100,1],authoredEyeTilt:[-100,100,1],authoredLongLength:[85,115,1],height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
+  authoredLegVolume:[-100,100,1],authoredShoulders:[-100,100,1],authoredWaist:[-100,100,1],authoredHipWidth:[-100,100,1],authoredLegLength:[-100,100,1],authoredEyeWidth:[-100,100,1],authoredEyeHeight:[-100,100,1],authoredEyeTilt:[-100,100,1],authoredLongLength:[85,115,1],height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
   faceShape:[-100,100,1],fringeLength:[80,120,1],sideLength:[75,130,1],backLength:[70,130,1],backVolume:[85,120,1],skirtLength:[100,125,1],
   arms:[85,115,1], legs:[88,112,1], build:[78,125,1],
   chestFit:[88,112,1],waistFit:[85,115,1],hipFit:[88,115,1],
@@ -38,7 +38,7 @@ export const colors = {
   trim:['#ffbf5e','#c6faef','#ff876d','#88c4ee','#ffb8c3','#98e49b','#efefea']
 }
 export const defaults = {
-  authoredBrowShape:0,authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0,authoredMaleHair:0,authoredMaleOutfit:0,authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
+  authoredLegVolume:0,authoredBrowShape:0,authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0,authoredMaleHair:0,authoredMaleOutfit:0,authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
   height:158,heads:4.8,shoulders:100,arms:100,legs:100,build:100,
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
@@ -66,12 +66,12 @@ presets.push(['CC0 男性・試作',{...defaults,assetBase:2,height:185,heads:7,
 // built on the documented CC0 meshes, not a reconstruction of the image.
 export const heroineDraft = Object.freeze({
   ...presets[7][1],height:160,authoredHair:1,authoredLongLength:108,authoredOutfit:2,
-  hair:'#f5cf78',iris:'#60db92',jacketColor:'#263758',trim:'#802943',
-  authoredBottomMode:1,authoredBottom:'#637695',authoredEyeWidth:16,
-  authoredEyeHeight:30,authoredEyeTilt:-6,authoredBrowShape:2,jaw:-13,nose:-16,lips:12
+  hair:'#f5cf78',iris:'#93d6ab',jacketColor:'#263758',trim:'#802943',
+  authoredBottomMode:1,authoredBottom:'#637695',authoredEyeWidth:-12,
+  authoredEyeHeight:25,authoredEyeTilt:17,authoredLegVolume:52,authoredBrowShape:2,jaw:-13,nose:-16,lips:12
 })
 export const visiblePresets = [
-  ['ヒロイン・3D試作',heroineDraft,'heroine'],...presets.slice(6).map(([name,d],i)=>[name,d,i+6])
+  ['ヒロイン・3D試作',heroineDraft,'heroine'],...presets.slice(7).map(([name,d],i)=>[name,d,i+7])
 ]
 
 export const eyeChoices=[
@@ -107,7 +107,7 @@ export function randomStyle(rng=Math.random){
   for(const [k,list] of Object.entries(parts))result[k]=Math.floor(rng()*list.length)
   // Random procedural presets must not unexpectedly select an authored base.
   result.assetBase=0
-  result.authoredShoulders=0;result.authoredWaist=0;result.authoredHipWidth=0;result.authoredLegLength=0
+  result.authoredLegVolume=0;result.authoredShoulders=0;result.authoredWaist=0;result.authoredHipWidth=0;result.authoredLegLength=0
   result.authoredEyeWidth=0;result.authoredEyeHeight=0;result.authoredEyeTilt=0
   result.authoredHair=0;result.authoredOutfit=0;result.authoredMaleHair=0;result.authoredMaleOutfit=0
   return settings(result)

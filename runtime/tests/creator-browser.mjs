@@ -8,6 +8,8 @@ import {authoredBytes,authoredDonorBytes} from '../creator-asset-build.mjs'
 
 const code=(await build({stdin:{contents:`
   import {openCreator} from './src/creator.js'
+  import {presets} from './src/creator-parts.js'
+  localStorage.setItem('mw-avatar-library-v1',JSON.stringify([{id:1,name:'旧保存',style:presets[6][1]}]))
   import {setAuthoredBase} from './src/creator-authored.js'
   import {loadModel} from './src/assets.js'
   import {createDriver} from './src/motion.js'
@@ -47,7 +49,7 @@ try{
   const field=id=>p.locator('#avatar-creator #'+id)
   // Keep pointer-level checks for primary controls. Use DOM activation
   // for repeated edits on slower software WebGL runners.
-  const click=id=>['preset-6','save','export','apply'].includes(id)?
+  const click=id=>['record-1','save','export','apply'].includes(id)?
     field(id).click():field(id).evaluate(e=>e.click())
   const ready=()=>p.waitForFunction(()=>document.querySelector('#avatar-creator div')?.shadowRoot?.querySelector('#apply')?.disabled===false)
   async function shot(name){
@@ -76,7 +78,9 @@ try{
   await shot('heroine-wardrobe')
   assert.equal(await field('wardrobe-3').getAttribute('aria-pressed'),'true')
   await click('tab-base')
-  await click('preset-6')
+  assert.equal(await field('preset-6').count(),0)
+  await click('tab-records')
+  await click('record-1')
   await ready()
   await click('tab-face')
   await change('edit-jaw','76')

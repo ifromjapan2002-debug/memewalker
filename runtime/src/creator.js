@@ -14,7 +14,7 @@ const groups={
   records:['保存',[]]
 }
 const names={
-  authoredShoulders:'肩幅',authoredWaist:'ウエスト',authoredHipWidth:'ヒップ幅',authoredLegLength:'脚の長さ',
+  authoredLegVolume:'脚の太さ',authoredShoulders:'肩幅',authoredWaist:'ウエスト',authoredHipWidth:'ヒップ幅',authoredLegLength:'脚の長さ',
   authoredBrowShape:'眉の形',authoredEyeWidth:'目の横幅',authoredEyeHeight:'目の縦幅',authoredEyeTilt:'目尻の角度',
   authoredLongLength:'ロング全体の長さ',authoredSkin:'肌の色調',authoredBottomMode:'ボトムスの色',authoredBottom:'ボトムスの色調',authoredShoes:'靴の色調',
   authoredMaleHair:'男性の髪型',authoredMaleOutfit:'男性の衣装',
@@ -309,7 +309,7 @@ export async function openCreator({count=1,target=0}={}){
     }else if(key==='records')showLibrary()
     else if(session.style.assetBase!==0){
       const male=session.style.assetBase===2
-      const available={face:['width','jaw','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','nose','lips'],color:['authoredSkin','iris'],hair:male?['authoredMaleHair','hair']:['authoredHair','fringeLength','sideLength','backLength','authoredLongLength','hair'],figure:['height','authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength'],outfit:male?['authoredMaleOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']:['authoredOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']}
+      const available={face:['width','jaw','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','nose','lips'],color:['authoredSkin','iris'],hair:male?['authoredMaleHair','hair']:['authoredHair','fringeLength','sideLength','backLength','authoredLongLength','hair'],figure:['height','authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength','authoredLegVolume'],outfit:male?['authoredMaleOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']:['authoredOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']}
       const note=document.createElement('p')
       note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。流し髪・パーカーにそれぞれ独立交換できます。差し色は元のベストのネクタイ専用です。別パーツは試験的なフィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。':'CC0 実メッシュ試作：髪型・衣装を独立交換できます。ボブは部位別、ロングは全体の長さを調整できます。別パーツは骨格に合わせた試験的フィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。'
       editor.append(note)

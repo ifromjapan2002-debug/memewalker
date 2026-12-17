@@ -14,11 +14,13 @@ function chunk(type,data){
   view.setUint32(out.length-4,(crc^0xffffffff)>>>0)
   return out
 }
-export function rgbPng(w,h,rgb){
+export const rgbPng=(w,h,rgb)=>colorPng(w,h,rgb,3)
+export const rgbaPng=(w,h,rgba)=>colorPng(w,h,rgba,4)
+function colorPng(w,h,rgb,channels){
   const header=new Uint8Array(13),view=new DataView(header.buffer)
-  view.setUint32(0,w);view.setUint32(4,h);header[8]=8;header[9]=2
-  const raw=new Uint8Array(h*(1+w*3))
-  for(let y=0;y<h;y++)raw.set(rgb.subarray(y*w*3,(y+1)*w*3),y*(1+w*3)+1)
+  view.setUint32(0,w);view.setUint32(4,h);header[8]=8;header[9]=channels===4?6:2
+  const raw=new Uint8Array(h*(1+w*channels))
+  for(let y=0;y<h;y++)raw.set(rgb.subarray(y*w*channels,(y+1)*w*channels),y*(1+w*channels)+1)
   const parts=[Uint8Array.of(137,80,78,71,13,10,26,10),chunk('IHDR',header),
     chunk('IDAT',zlibSync(raw,{level:6})),chunk('IEND',new Uint8Array())]
   const out=new Uint8Array(parts.reduce((a,p)=>a+p.length,0));let at=0

@@ -82,7 +82,7 @@ jobs:
             const tiles=await field('portrait').screenshot({path:'../creator-preview/heroine-face-tiles.jpg',type:'jpeg',quality:80})
             console.log('PREVIEW_HEROINE_FACE_TILES_JPEG:'+tiles.toString('base64'))
             await field('tab-base').evaluate(e=>e.click())
-            await field('preset-6').evaluate(e=>e.click())
+            assert.equal(await field('preset-6').count(),0)
             await ready()
             await field('full').evaluate(e=>e.click())
             const canvas=field('portrait')

@@ -17,7 +17,7 @@ test('game heroine starts with the authored 160 cm long-hair profile without era
   assert.equal(visiblePresets[0][1],heroineDraft)
   assert.equal(heroineDraft.authoredHair,1)
   assert.equal(heroineDraft.height,160)
-  assert.ok(visiblePresets.every(([n])=>!['ミント','あんず','すみれ'].includes(n)))
+  assert.ok(visiblePresets.every(([n])=>!['ミント','あんず','すみれ','基準メッシュ・試作'].includes(n)))
   const old=library({getItem:()=>JSON.stringify([{id:1,name:'旧作',style:{assetBase:0,bodyProfile:0,jacket:2}}])}).records[0]
   assert.equal(old.style.jacket,2)
   assert.equal(old.style.bodyProfile,0)
@@ -81,4 +81,35 @@ test('original heroine uniform preserves rig and skin, replaces the sample top a
     for(let i=0;i<weights.length;i+=4)assert.ok(Math.abs(weights[i]+weights[i+1]+weights[i+2]+weights[i+3]-1)<1e-6)
   }
   assert.doesNotThrow(()=>avatarBytes({...heroineDraft,authoredShoulders:100,authoredWaist:-100,authoredHipWidth:100,authoredLegLength:100}))
+})
+
+test('heroine has an independent painted iris, opaque seat cover, and selective leg volume',()=>{
+  setAuthoredBase(authoredBytes(),1);setAuthoredBase(authoredDonorBytes(),3)
+  const before=parseAuthored(avatarBytes({...heroineDraft,authoredLegVolume:0}),true)
+  const after=parseAuthored(avatarBytes(heroineDraft),true)
+  const {doc,bin}=after
+  const iris=doc.materials.find(m=>/EyeIris/.test(m.name))
+  const image=doc.images[doc.textures[iris.pbrMetallicRoughness.baseColorTexture.index].source]
+  const png=doc.bufferViews[image.bufferView]
+  assert.equal(image.name,'MW original mint iris')
+  assert.equal(bin[png.byteOffset+25],6) // RGBA
+  const garment=doc.meshes.find(m=>m.name==='MW original blazer, skort lining and star')
+  const inner=garment.primitives.find(p=>doc.materials[p.material].name.includes('Inner shorts'))
+  const pos=doc.accessors[inner.attributes.POSITION]
+  assert.ok(pos.max[1]>.985&&pos.min[1]<.815)
+  assert.ok(pos.min[2]<-.09&&pos.max[2]>.11)
+  assert.deepEqual(faceBytes(before),faceBytes(after))
+  const skin=doc.meshes[1].primitives.find(p=>/Body.*SKIN/.test(doc.materials[p.material].name))
+  const attr=doc.accessors[skin.attributes.POSITION],b=doc.bufferViews[attr.bufferView]
+  const offset=(b.byteOffset||0)+(attr.byteOffset||0)
+  const prior=new DataView(before.bin.buffer,before.bin.byteOffset,before.bin.byteLength)
+  const actual=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
+  let calfChanged=false
+  for(let i=0;i<attr.count;i++){
+    const at=offset+i*(b.byteStride||12),y=prior.getFloat32(at+4,true)
+    const delta=Math.abs(actual.getFloat32(at,true)-prior.getFloat32(at,true))
+    if(y>.30&&y<.50&&delta>.001)calfChanged=true
+    if(y>1.0)assert.equal(delta,0)
+  }
+  assert.ok(calfChanged)
 })
