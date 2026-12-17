@@ -14,6 +14,7 @@ import {createItems} from './items.js'
 import {actorAt,relativeSlot,formationStep,backSupport,facingRole} from './social.js'
 import {furniture} from './furniture.js'
 import {openCreator} from './creator.js'
+import {starterFile,starterName} from './creator-starter.js'
 import {livePose} from './selfie.js'
 
 const $=id=>document.getElementById(id)
@@ -413,7 +414,7 @@ on('studio',()=>task(async()=>{
 
 async function buildActor(spec){
   if(spec.motion&&!spec.model)throw Error('先にMMDまたはVRMモデルを読み込んでください')
-  const actor=spec.model?await loadModel(spec.model):createDemo()
+  const actor=spec.fallback?createDemo():await loadModel(spec.model||await starterFile())
   try{
     actor.spec=spec
     actor.personality=spec.personality
@@ -426,15 +427,17 @@ async function buildActor(spec){
 }
 async function replace(next){
   const additions=next.filter((s,i)=>s!==cast[i]?.spec)
-  const costs=new Map(cast.map(a=>[a.spec.model,a.bytes]))
+  const assetKey=s=>s.fallback?'fallback':s.model
+  const costs=new Map(cast.map(a=>[assetKey(a.spec),a.bytes]))
   let total=0
-  for(const s of next)total+=costs.get(s.model)||0
+  for(const s of next)total+=costs.get(assetKey(s))||0
   guardCast(total)
   const staged=additions.length?await prepare(additions,async spec=>{
     const a=await buildActor(spec)
-    if(!costs.has(spec.model)){
-      costs.set(spec.model,a.bytes)
-      total+=a.bytes*next.filter(item=>item.model===spec.model).length
+    const key=assetKey(spec)
+    if(!costs.has(key)){
+      costs.set(key,a.bytes)
+      total+=a.bytes*next.filter(item=>assetKey(item)===key).length
       try{guardCast(total)}catch(error){a.dispose();throw error}
     }
     return a
@@ -447,6 +450,7 @@ async function replace(next){
   for(const a of cast)if(!a.root.parent)group.add(a.root)
   refreshCast()
 }
+const actorName=s=>s.model?.name||(s.fallback?'簡易表示':starterName)
 function refreshCast(){
   regroup()
   const index=role()
@@ -460,7 +464,7 @@ function refreshCast(){
   $('target').replaceChildren(new Option('全員','all'))
   cast.forEach((a,i)=>$('target').add(new Option((i+1)+'人目',i)))
   $('target').value=/^[0-7]$/.test(target)&&+target<cast.length?target:'all'
-  $('roster').textContent=cast.map((a,i)=>(i+1)+'  '+(a.spec.model?.name||'標準キャラ')+'   /   '+(a.spec.motion?.name||'—')).join('\n')
+  $('roster').textContent=cast.map((a,i)=>(i+1)+'  '+actorName(a.spec)+'   /   '+(a.spec.motion?.name||'—')).join('\n')
   renderRoles()
   change(cast.some(a=>a.spec.motion)?'external':'idle')
   if(cast.some(a=>a.spec.model)) notify('準備完了。「設定」で素材の診断を確認できます。')
@@ -493,7 +497,7 @@ function renderRoles(){
       const line=document.createElement('div')
       line.className='roleLine'
       const name=document.createElement('span')
-      name.textContent=label+'：'+(a.spec[kind]?.name||(kind==='model'?'標準キャラ':'未設定'))
+      name.textContent=label+'：'+(kind==='model'?actorName(a.spec):a.spec.motion?.name||'未設定')
       const b=document.createElement('button')
       b.type='button'
       b.id='role-'+kind+'-'+i
@@ -532,7 +536,7 @@ function showArchiveRoles(entries,target){
   $('archiveRoles').replaceChildren()
   actors.forEach((i,j)=>{
     const label=document.createElement('label')
-    label.textContent=(i+1)+'人目：'+(cast[i].spec.model?.name||'標準キャラ')
+    label.textContent=(i+1)+'人目：'+actorName(cast[i].spec)
     const select=document.createElement('select')
     select.id='archive-role-'+i
     select.add(new Option('変更しない',''))
@@ -1055,7 +1059,11 @@ canvas.addEventListener('webglcontextlost',e=>{
   notify('描画メモリ不足。人数を減らしてください。',7000)
 })
 async function start(){
-  await replace([{}])
+  try{await replace([{}])}catch(error){
+    await replace([{fallback:true}])
+    notify('ヒロインを読み込めなかったため、簡易表示で起動しました。',6500)
+    console.warn(error.message)
+  }
   $('preview').hidden=!native
   setPreview(!native)
   send({type:'ready'})

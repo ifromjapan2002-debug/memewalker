@@ -16,7 +16,8 @@ export function sculptAuthoredFace(j,bin,d){
   const jaw=signed(d.jaw),mouth=signed(d.lips),nose=signed(d.nose)
   const eyeWidth=signed(d.authoredEyeWidth),eyeHeight=signed(d.authoredEyeHeight),eyeTilt=signed(d.authoredEyeTilt)
   const editEyes=!!(eyeWidth||eyeHeight||eyeTilt)
-  if(!jaw&&!mouth&&!nose&&!editEyes)return
+  const browShape=d.authoredBrowShape||0
+  if(!jaw&&!mouth&&!nose&&!editEyes&&!browShape)return
   const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
   function access(id,type,components,bytes){
     const a=j.accessors[id],b=j.bufferViews[a.bufferView]
@@ -40,15 +41,20 @@ export function sculptAuthoredFace(j,bin,d){
   }
   const vec=id=>access(id,'VEC3',[5126],12)
   const pos=vec(attrs.POSITION),normal=vec(attrs.NORMAL),base=read3(pos),baseN=read3(normal)
+  function indices(q){
+    const a=j.accessors[q.indices],bytes=a.componentType===5123?2:4
+    const idx=access(q.indices,'SCALAR',[5123,5125],bytes)
+    return Array.from({length:idx.a.count},(_,i)=>{
+      const at=idx.start+i*idx.stride
+      return bytes===2?view.getUint16(at,true):view.getUint32(at,true)
+    })
+  }
   function bounds(regex,accept=()=>true){
     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity]
     let found=false
     for(const q of mesh.primitives){
       if(!regex.test(j.materials[q.material].name))continue
-      const a=j.accessors[q.indices],bytes=a.componentType===5123?2:4
-      const idx=access(q.indices,'SCALAR',[5123,5125],bytes)
-      for(let i=0;i<idx.a.count;i++){
-        const at=idx.start+i*idx.stride,id=bytes===2?view.getUint16(at,true):view.getUint32(at,true)
+      for(const id of indices(q)){
         if(!base[id])throw Error('Invalid face index')
         if(!accept(base[id]))continue
         for(let k=0;k<3;k++){min[k]=Math.min(min[k],base[id][k]);max[k]=Math.max(max[k],base[id][k])}
@@ -87,24 +93,42 @@ export function sculptAuthoredFace(j,bin,d){
     }
     return [nx,ny,z]
   }
+  // Eyebrows are an independent material island in both pinned sources.
+  // Never shift vertices shared by another primitive (skin, lashes, etc.).
+  const brow=/FaceBrow/i
+  const other=browShape?new Set(mesh.primitives.filter(q=>!brow.test(j.materials[q.material].name)).flatMap(indices)):null
+  const browIds=browShape?new Set(mesh.primitives.filter(q=>brow.test(j.materials[q.material].name)).flatMap(indices).filter(i=>!other.has(i))):null
+  const brows=browShape?[-1,1].map(side=>bounds(brow,v=>side*(v[0]-midX)>0)):[]
+  function browEdit(v,id){
+    if(!browIds?.has(id))return v
+    const [x,y,z]=v,side=base[id][0]<midX?-1:1,b=brows[side===1?1:0]
+    const half=(b.max[0]-b.min[0])/2
+    if(half<.005)return v
+    const u=side*(x-b.center[0])/half
+    const arc=1-Math.min(1,u*u)
+    // Small displacements stay in front of the forehead rather than sinking
+    // into it; preserve the original UV and expression movement.
+    const dy=browShape===1?-.0025*arc:browShape===2?.0037*arc:.0045*Math.max(-1,Math.min(1,u))
+    return [x,y+dy,z+front*Math.abs(dy)*.3]
+  }
   // Surface fields taper smoothly so adjacent material primitives and
   // duplicate seam vertices receive precisely the same deformation.
-  function deform(v){
+  function deform(v,id){
     const [x,y,z]=v,dx=x-midX
     const forward=smooth((front*(z-lip.center[2])+size*1.1)/(size*.9))
     const lower=smooth((eye.center[1]-y)/(size*.8))*smooth((y-(lip.center[1]-size*1.2))/(size*.6))*forward
     const mouthZone=smooth(1-Math.abs(y-lip.center[1])/(size*.65))*smooth(1-Math.abs(dx)/(halfMouth*3))*forward
     const noseZone=smooth(1-Math.abs(dx)/(size*.42))*smooth(1-Math.abs(y-noseY)/(size*.53))*forward
-    return eyeEdit([x+dx*(jaw*.23*lower+mouth*.38*mouthZone),y,z+front*nose*size*.18*noseZone])
+    return eyeEdit(browEdit([x+dx*(jaw*.23*lower+mouth*.38*mouthZone),y,z+front*nose*size*.18*noseZone],id))
   }
   const changed=base.map(deform)
   // Columns of the Jacobian and cofactors for inverse-transpose normals.
   // Evaluate once per vertex; use the same local differential for expression
   // normal targets and exact endpoint deformation for expression positions.
-  const transforms=base.map(v=>{
+  const transforms=base.map((v,i)=>{
     const h=1e-5,axes=[0,1,2].map(k=>{
       const a=v.slice(),b=v.slice();a[k]+=h;b[k]-=h
-      return sub(deform(a),deform(b)).map(x=>x/(2*h))
+      return sub(deform(a,i),deform(b,i)).map(x=>x/(2*h))
     })
     const cof=[cross(axes[1],axes[2]),cross(axes[2],axes[0]),cross(axes[0],axes[1])]
     if(dot(axes[0],cof[0])<=.2)throw Error('Face edit folds surface')
@@ -116,7 +140,7 @@ export function sculptAuthoredFace(j,bin,d){
   for(const id of new Set((p.targets||[]).map(t=>t.POSITION).filter(i=>i!==undefined))){
     const a=vec(id),delta=read3(a)
     if(delta.length!==base.length)throw Error('Face target count mismatch')
-    write3(a,delta.map((v,i)=>v.every(x=>x===0)?v:sub(deform(add(base[i],v)),changed[i])))
+    write3(a,delta.map((v,i)=>v.every(x=>x===0)?v:sub(deform(add(base[i],v),i),changed[i])))
   }
   for(const id of new Set((p.targets||[]).map(t=>t.NORMAL).filter(i=>i!==undefined))){
     const a=vec(id),delta=read3(a)

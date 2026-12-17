@@ -4,9 +4,11 @@ import {chromium} from 'playwright-core'
 import {readFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
+import {authoredBytes,authoredDonorBytes} from '../creator-asset-build.mjs'
 
 const code=(await build({stdin:{contents:`
   import {openCreator} from './src/creator.js'
+  import {setAuthoredBase} from './src/creator-authored.js'
   import {loadModel} from './src/assets.js'
   import {createDriver} from './src/motion.js'
   window.MW={native:true,send:x=>window.sent=x}
@@ -24,7 +26,7 @@ const code=(await build({stdin:{contents:`
       window.done=true
     })
   }
-  edit()
+  Promise.all([1,3].map(async i=>setAuthoredBase(new Uint8Array(await (await fetch("/"+i+".bin")).arrayBuffer()),i))).then(()=>edit())
 `,resolveDir:fileURLToPath(new URL('..',import.meta.url))},bundle:true,format:'iife',write:false})).outputFiles[0].text
 const css=await readFile(new URL('../src/app.css',import.meta.url),'utf8')
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
@@ -33,14 +35,19 @@ try{
   const errors=[]
   p.on('pageerror',e=>errors.push(e.message))
   p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,240))})
-  await p.route('**/*',r=>r.request().url()==='https://app.test/'?r.fulfill({
-    contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width"><style>'+css+'</style><body></body>'}):r.abort())
+  const assets={'/1.bin':authoredBytes(),'/3.bin':authoredDonorBytes()}
+  await p.route('**/*',r=>{
+    const path=new URL(r.request().url()).pathname
+    if(assets[path])return r.fulfill({contentType:'application/octet-stream',body:assets[path]})
+    if(path==='/')return r.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width"><style>'+css+'</style><body></body>'})
+    return r.abort()
+  })
   await p.goto('https://app.test/')
   await p.addScriptTag({content:code})
   const field=id=>p.locator('#avatar-creator #'+id)
   // Keep pointer-level checks for primary controls. Use DOM activation
   // for repeated edits on slower software WebGL runners.
-  const click=id=>['preset-2','save','export','apply'].includes(id)?
+  const click=id=>['preset-6','save','export','apply'].includes(id)?
     field(id).click():field(id).evaluate(e=>e.click())
   const ready=()=>p.waitForFunction(()=>document.querySelector('#avatar-creator div')?.shadowRoot?.querySelector('#apply')?.disabled===false)
   async function shot(name){
@@ -56,12 +63,25 @@ try{
     e.dispatchEvent(new Event('change'))
   },n)
   await shot('base')
-  await click('preset-2')
+  assert.equal(await field('preset-heroine').getAttribute('aria-pressed'),'true')
+  assert.equal(await field('preset-0').count(),0)
+  await click('tab-face')
+  await click('eyes-1')
+  await click('brows-3')
+  await shot('heroine-face')
+  assert.equal(await field('eyes-1').getAttribute('aria-pressed'),'true')
+  assert.equal(await field('brows-3').getAttribute('aria-pressed'),'true')
+  await click('tab-outfit')
+  await click('wardrobe-3')
+  await shot('heroine-wardrobe')
+  assert.equal(await field('wardrobe-3').getAttribute('aria-pressed'),'true')
+  await click('tab-base')
+  await click('preset-6')
   await ready()
   await click('tab-face')
   await change('edit-jaw','76')
   await click('undo')
-  assert.equal(await field('edit-jaw').inputValue(),'-54')
+  assert.equal(await field('edit-jaw').inputValue(),'-24')
   await change('edit-jaw','42')
   await field('emotion').selectOption('happy')
   await shot('features')

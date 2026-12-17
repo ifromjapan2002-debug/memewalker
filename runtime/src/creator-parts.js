@@ -1,6 +1,7 @@
 // Original temporary modular avatar. All lengths are fractions of standing
 // height until serialization. Part numbers are append-only per category.
 export const parts = {
+  authoredBrowShape:['元の眉','平行','アーチ','上がり眉'],
   authoredMaleHair:['元のヘア','流し髪（CC0）'],
   authoredMaleOutfit:['元のベスト','パーカー（CC0）'],
   authoredBottomMode:['上衣と同じ','個別指定'],
@@ -37,7 +38,7 @@ export const colors = {
   trim:['#ffbf5e','#c6faef','#ff876d','#88c4ee','#ffb8c3','#98e49b','#efefea']
 }
 export const defaults = {
-  authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0,authoredMaleHair:0,authoredMaleOutfit:0,authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
+  authoredBrowShape:0,authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0,authoredMaleHair:0,authoredMaleOutfit:0,authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
   height:158,heads:4.8,shoulders:100,arms:100,legs:100,build:100,
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
@@ -61,6 +62,32 @@ export const presets = [
 presets.push(['基準メッシュ・試作',{...presets[5][1],faceBasis:1,faceShape:-35}])
 presets.push(['CC0 実メッシュ・試作',{...defaults,assetBase:1,height:162,heads:6.6,width:0,hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff'}])
 presets.push(['CC0 男性・試作',{...defaults,assetBase:2,height:185,heads:7,width:0,hair:'#192438',iris:'#ffffff',jacketColor:'#ffffff',trim:'#ffffff'}])
+// The approved concept is the art direction; this is an editable 3D draft
+// built on the documented CC0 meshes, not a reconstruction of the image.
+export const heroineDraft = Object.freeze({
+  ...presets[7][1],height:160,authoredHair:1,authoredLongLength:108,authoredOutfit:1,
+  hair:'#f5cf78',iris:'#6aaf8f',jacketColor:'#576d9f',trim:'#a8445c',
+  authoredBottomMode:1,authoredBottom:'#637695',authoredEyeWidth:12,
+  authoredEyeHeight:18,authoredEyeTilt:-12,authoredBrowShape:2,jaw:-18
+})
+export const visiblePresets = [
+  ['ヒロイン・3D試作',heroineDraft,'heroine'],...presets.slice(6).map(([name,d],i)=>[name,d,i+6])
+]
+
+export const eyeChoices=[
+  ['標準',0,0,0],['丸目',-30,72,0],['切れ長',55,-65,0],
+  ['つり目',12,-12,85],['たれ目',8,15,-82]
+].map(([name,w,h,t])=>[name,{authoredEyeWidth:w,authoredEyeHeight:h,authoredEyeTilt:t}])
+
+export function wardrobeChoices(male){
+  const top=male?'authoredMaleOutfit':'authoredOutfit'
+  return [
+    [male?'ベスト':'制服',{[top]:0,jacketColor:'#ffffff',trim:'#ffffff',authoredBottomMode:0,authoredBottom:'#ffffff'}],
+    [male?'パーカー':'リボン制服',{[top]:1,jacketColor:'#ffffff',trim:'#ffffff',authoredBottomMode:0,authoredBottom:'#ffffff'}],
+    ['ネイビー配色',{[top]:male?0:1,jacketColor:'#576d9f',trim:'#a8445c',authoredBottomMode:1,authoredBottom:'#637695'}],
+    ['セージ配色',{[top]:1,jacketColor:'#8fb59f',trim:'#fff0cf',authoredBottomMode:1,authoredBottom:'#9c8c75'}]
+  ]
+}
 export function settings(raw={}) {
   const out={...defaults}
   for(const [k,[min,max,step]] of Object.entries(bounds)){

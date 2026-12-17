@@ -1,6 +1,6 @@
 # Meme Walker — 開発引継ぎ
 
-更新: 2026-12-16 (JST) / branch: `development/astra-native`
+更新: 2026-12-17 (JST) / branch: `development/astra-native`
 
 ## 基準・作業ルール
 - このブランチの最新HEAD、CI、関連コードを正とする。過去のチャットは参照不要。まずこの文書を読み、必要なファイルだけ取得する。
@@ -80,3 +80,12 @@
 - 素材・ライセンス・既知制約: [docs/CreatorAnatomy.md](docs/CreatorAnatomy.md)
 - 編集/移植: `runtime/src/creator-authored.js`, `runtime/src/creator-authored-parts.js`, `runtime/src/creator.js`, `runtime/tests/creator-authored.test.js`
 - テスト: runtimeで `npm ci`, `npm test`, `npm run build`。ブラウザ/実機ビルドは [Actions](https://github.com/ifromjapan2002-debug/memewalker/actions?query=branch%3Adevelopment%2Fastra-native) 参照。
+
+
+## 2026-12-17 ヒロイン初期表示とパーツ選択
+- 採用コンセプト（成人、160 cm、金髪ロング、紺ブレザー、スカパン）に向けた3D試作を追加。既存CC0の Shibu + Shino の実メッシュを編集。正式な設定画は未照合。現在の衣装は紺系の仮制服で、専用の長袖ブレザー、スカパン、顔・前髪・装飾の忠実な再現は未完。正式キャラと称さず素材出典を保持する。
+- 起動・標準キャラに戻す操作では軽量化した試作を表示。初期表示のみ内蔵テクスチャを最大256pxに縮小して再梱包し、モーション・骨・VRM構造は維持。編集プレビュー／VRM出力は原解像度。読み込み失敗時の簡易表示だけは残す。
+- キャラ作成で目5種・眉4種をアイコンから選択。目は独立スライダーの組み合わせ、眉は男女の眉専用頂点と表情差分を変形する。服は男女それぞれ2形状・追加2配色の着こなしカード。髪や服の造形は参照ゲームから流用していない。
+- 最初期の「ミント」「あんず」「すみれ」等のカードを非表示。内部番号や旧保存データは維持し、保存一覧からは従来のキャラも再編集可能。
+- ローカル npm test 140件、ビルド、Chromiumのキャラ作成とパッケージのスモーク（初期キャラ、1–8人、PMX/VMD、VRM/VRMA、保存、Androidブリッジの模擬試験）成功。全身と顔の描画を目視。iPhone実機は未確認。
+- 次の造形優先: 採用画像を照合し、独自の紺ブレザー／スカパンと顔・前髪を詰める。既存CC0の形状を使う箇所と自作部位を記録。着席時の前裾、モバイル性能、全パーツ組合せを実地確認。

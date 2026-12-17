@@ -1,4 +1,4 @@
-import {bounds,colors,defaults,parts,presets,randomStyle} from './creator-parts.js'
+import {bounds,colors,eyeChoices,heroineDraft,parts,visiblePresets,wardrobeChoices,randomStyle} from './creator-parts.js'
 import {avatarFile} from './creator-model.js'
 import {preview} from './creator-preview.js'
 import {editSession,library} from './creator-state.js'
@@ -15,7 +15,7 @@ const groups={
 }
 const names={
   authoredShoulders:'肩幅',authoredWaist:'ウエスト',authoredHipWidth:'ヒップ幅',authoredLegLength:'脚の長さ',
-  authoredEyeWidth:'目の横幅',authoredEyeHeight:'目の縦幅',authoredEyeTilt:'目尻の角度',
+  authoredBrowShape:'眉の形',authoredEyeWidth:'目の横幅',authoredEyeHeight:'目の縦幅',authoredEyeTilt:'目尻の角度',
   authoredLongLength:'ロング全体の長さ',authoredSkin:'肌の色調',authoredBottomMode:'ボトムスの色',authoredBottom:'ボトムスの色調',authoredShoes:'靴の色調',
   authoredMaleHair:'男性の髪型',authoredMaleOutfit:'男性の衣装',
   authoredHair:'実メッシュ髪型',authoredOutfit:'実メッシュ衣装',
@@ -126,7 +126,8 @@ export async function openCreator({count=1,target=0}={}){
     el('status').hidden=false
     timer=setTimeout(()=>el('status').hidden=true,3600)
   }
-  const session=editSession()
+  const session=editSession(heroineDraft)
+  let updateTiles=[]
   const readers=new Map()
   function update(){
     const current=session.style
@@ -141,9 +142,10 @@ export async function openCreator({count=1,target=0}={}){
     if(long)long.disabled=current.authoredHair!==1
     const trim=el('edit-trim')
     if(trim)for(const element of trim.parentElement.querySelectorAll('button,input'))element.disabled=current.assetBase===2&&current.authoredMaleOutfit===1
+    for(const sync of updateTiles)sync(current)
     viewer.update(current)
     el('random').disabled=current.assetBase!==0
-    if(tab==='base')for(const [i,[,preset]] of presets.entries()){
+    if(tab==='base')for(const [,preset,i] of visiblePresets){
       const chosen=Object.keys(preset).every(k=>preset[k]===current[k])
       el('preset-'+i).setAttribute('aria-pressed',chosen)
     }
@@ -151,6 +153,30 @@ export async function openCreator({count=1,target=0}={}){
   function change(patch,gesture){
     session.edit(patch,gesture)
     update()
+  }
+  function tileChoices(id,label,entries,paths){
+    const row=document.createElement('div')
+    const title=document.createElement('strong')
+    title.textContent=label
+    const grid=document.createElement('div')
+    grid.className='tiles'
+    grid.setAttribute('role','group')
+    grid.setAttribute('aria-label',label)
+    row.append(title,grid)
+    editor.append(row)
+    const bs=entries.map(([name,patch],i)=>{
+      const b=button(grid,name,()=>change(patch),id+'-'+i)
+      if(paths){
+        const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path')
+        svg.setAttribute('viewBox','0 0 40 22')
+        svg.setAttribute('aria-hidden','true')
+        p.setAttribute('d',paths[i])
+        svg.append(p);b.prepend(svg)
+      }
+      return b
+    })
+    updateTiles.push(current=>bs.forEach((b,i)=>b.setAttribute('aria-pressed',
+      Object.entries(entries[i][1]).every(([k,value])=>current[k]===value))))
   }
   function field(key){
     const row=document.createElement('div')
@@ -274,11 +300,12 @@ export async function openCreator({count=1,target=0}={}){
     session.end()
     tab=key
     readers.clear()
+    updateTiles=[]
     editor.replaceChildren()
     for(const b of tabs.children)b.setAttribute('aria-current',b.id==='tab-'+tab)
     if(key==='base'){
       editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>CC0 実メッシュは旧ベータ版サンプル由来の試作です（VRM 0.x）。独自生成プリセットは VRM 1.0。ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p><details><summary>同梱モデルの素材と利用条件</summary><p>旧ベータ版で個別にCC0公開された Sendagaya Shibu、Sendagaya Shino、Sakurada Fumiriya、HairSample_Male（pixiv Inc.）を使用。CC0の範囲で改変・商用利用・再配布が可能です。VRoid公式アプリや提携製品ではありません。</p><p>外部から読み込んだモデルやモーションの利用条件は素材ごとに異なります。</p></details>'
-      presets.forEach(([name,d],i)=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
+      visiblePresets.forEach(([name,d,i])=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
     }else if(key==='records')showLibrary()
     else if(session.style.assetBase!==0){
       const male=session.style.assetBase===2
@@ -286,6 +313,14 @@ export async function openCreator({count=1,target=0}={}){
       const note=document.createElement('p')
       note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。流し髪・パーカーにそれぞれ独立交換できます。差し色は元のベストのネクタイ専用です。別パーツは試験的なフィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。':'CC0 実メッシュ試作：髪型・衣装を独立交換できます。ボブは部位別、ロングは全体の長さを調整できます。別パーツは骨格に合わせた試験的フィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。'
       editor.append(note)
+      if(key==='face'){
+        tileChoices('eyes','目の形',eyeChoices,[
+          'M4 13Q19 1 36 12Q20 21 4 13Z','M6 12Q20-2 34 12Q21 25 6 12Z',
+          'M3 13Q20 5 37 11Q20 18 3 13Z','M4 16Q17 5 35 5Q24 19 4 16Z','M4 7Q21 6 36 16Q17 22 4 7Z'])
+        tileChoices('brows','眉の形',parts.authoredBrowShape.map((label,i)=>[label,{authoredBrowShape:i}]),[
+          'M6 15Q20 6 34 12','M6 12L34 12','M6 16Q22 1 34 14','M6 17L34 7'])
+      }
+      if(key==='outfit')tileChoices('wardrobe','着こなし',wardrobeChoices(male))
       for(const k of available[key]||[])field(k)
     }else for(const k of groups[key][1])field(k)
     editor.scrollTop=0
@@ -298,8 +333,13 @@ export async function openCreator({count=1,target=0}={}){
     },'tab-'+key)
   }
   el('keep').onclick=()=>render('records')
-  el('undo').onclick=()=>{session.undo();update()}
-  el('reset').onclick=()=>change(defaults)
+  el('undo').onclick=()=>{
+    const before=session.style.assetBase
+    session.undo()
+    if(session.style.assetBase!==before)render(tab)
+    else update()
+  }
+  el('reset').onclick=()=>{change(heroineDraft);render('base');viewer.frameView(false)}
   el('random').onclick=()=>change(randomStyle())
   el('leave').onclick=()=>modal.close()
   el('apply').onclick=()=>{

@@ -32,6 +32,7 @@ try{
   await page.goto('https://app.test/index.html')
   await click('begin')
   await page.waitForFunction(()=>document.querySelector('#tracking').textContent.includes('試写'))
+  assert.match(await value('roster'),/ヒロイン・3D試作/)
   if(process.env.MW_SCREEN)await page.screenshot({path:process.env.MW_SCREEN})
   await panel('moves')
   await page.click('[data-action="dance"]')

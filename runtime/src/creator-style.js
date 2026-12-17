@@ -47,6 +47,11 @@ input[type=text]{width:100%;font-size:16px;user-select:text}
 .group{margin-top:6px}
 .group button{flex:1}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(75px,1fr));gap:6px;margin-top:6px}
+.tiles button{display:grid;place-items:center;gap:3px;font-size:12px;min-height:42px;padding:5px}
+.tiles button[aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--green);color:var(--green)}
+.tiles svg{width:32px;height:20px}
+.tiles path{stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .options button{padding-inline:4px}
 @media (max-width:345px){.options button{font-size:12px;padding-inline:3px}}
 .swatch{background:var(--tone);width:30px;height:30px;min-height:30px;max-width:36px;border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff2e}
