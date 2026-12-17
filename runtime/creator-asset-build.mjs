@@ -25,6 +25,7 @@ function pinnedBytes(name,sha1,size,override){
   if(override)return verify(readFileSync(override))
   const cache=join(tmpdir(),'mw-cc0-'+sha1+'.vrm')
   try{return verify(readFileSync(cache))}catch{}
+  if(process.env.MW_CREATOR_OFFLINE==='1')throw Error('Missing pinned offline creator asset: '+name)
   const b=verify(execFileSync('curl',['--proto','=https','--fail','--silent','--show-error','--retry','3','--max-time','90',revision+name+'.vrm'],{maxBuffer:24_000_000}))
   writeFileSync(cache,b)
   return b

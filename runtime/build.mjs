@@ -1,7 +1,9 @@
 import {build} from 'esbuild'
 import {authoredBanner} from './creator-asset-build.mjs'
+import {auditCreatorParts} from './creator-production.mjs'
 import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises'
 const dist='../dist/'
+auditCreatorParts()
 await mkdir(dist,{recursive:true})
 for (const name of ['index.html','app.css']) await copyFile('src/'+name,dist+name)
 const read=path=>readFile(path,'utf8')

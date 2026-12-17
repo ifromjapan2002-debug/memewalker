@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "parts": [
+    {
+      "id": "barrette",
+      "title": "細いバレッタ",
+      "file": "barrette.json",
+      "slot": "head-decoration",
+      "sha256": "47592e727daba642e7cf24195796bd40cd91e25a3a110f0884629b4138dd8acf",
+      "origin": {
+        "kind": "project-original",
+        "author": "Meme Walker",
+        "license": "Project-Original",
+        "source": "https://github.com/ifromjapan2002-debug/memewalker/blob/development/astra-native/tools/creator-part-blender.py",
+        "licenseUrl": "https://github.com/ifromjapan2002-debug/memewalker/blob/development/astra-native/COPYRIGHT.md",
+        "description": "Generated locally in Blender from a project-authored geometry recipe; no external models, textures or trained model output."
+      },
+      "permission": {
+        "modify": true,
+        "commercialApp": true,
+        "redistributeBundled": true,
+        "export": true,
+        "exportTerms": "project-original"
+      },
+      "review": {
+        "state": "approved",
+        "rig": "pinned Shibu head anchor",
+        "method": "Blender local geometry, schema and budget validation, creator viewport fit and export checks."
+      },
+      "uiIndex": 3,
+      "color": "#d9b06d"
+    },
+    {
+      "id": "petal",
+      "title": "花のピン",
+      "file": "petal.json",
+      "slot": "head-decoration",
+      "sha256": "8db32e80d525c6b47a7dd44f50d27521bd079b87c8688830ffb86062a6336a2f",
+      "origin": {
+        "kind": "project-original",
+        "author": "Meme Walker",
+        "license": "Project-Original",
+        "source": "https://github.com/ifromjapan2002-debug/memewalker/blob/development/astra-native/tools/creator-part-blender.py",
+        "licenseUrl": "https://github.com/ifromjapan2002-debug/memewalker/blob/development/astra-native/COPYRIGHT.md",
+        "description": "Generated locally in Blender from a project-authored geometry recipe; no external models, textures or trained model output."
+      },
+      "permission": {
+        "modify": true,
+        "commercialApp": true,
+        "redistributeBundled": true,
+        "export": true,
+        "exportTerms": "project-original"
+      },
+      "review": {
+        "state": "approved",
+        "rig": "pinned Shibu head anchor",
+        "method": "Blender local geometry, schema and budget validation, creator viewport fit and export checks."
+      },
+      "uiIndex": 4,
+      "color": "#6d7fb1"
+    }
+  ]
+}

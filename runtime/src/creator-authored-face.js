@@ -14,10 +14,11 @@ const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0)
 
 export function sculptAuthoredFace(j,bin,d){
   const jaw=signed(d.jaw),mouth=signed(d.lips),nose=signed(d.nose)
+  const cheek=signed(d.authoredCheeks),chin=signed(d.authoredChinLength),mouthHeight=signed(d.authoredMouthHeight)
   const eyeWidth=signed(d.authoredEyeWidth),eyeHeight=signed(d.authoredEyeHeight),eyeTilt=signed(d.authoredEyeTilt),eyeGap=signed(d.authoredEyeGap)
   const editEyes=!!(eyeWidth||eyeHeight||eyeTilt||eyeGap)
   const browShape=d.authoredBrowShape||0
-  if(!jaw&&!mouth&&!nose&&!editEyes&&!browShape)return
+  if(!jaw&&!mouth&&!nose&&!cheek&&!chin&&!mouthHeight&&!editEyes&&!browShape)return
   const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
   function access(id,type,components,bytes){
     const a=j.accessors[id],b=j.bufferViews[a.bufferView]
@@ -119,7 +120,15 @@ export function sculptAuthoredFace(j,bin,d){
     const lower=smooth((eye.center[1]-y)/(size*.8))*smooth((y-(lip.center[1]-size*1.2))/(size*.6))*forward
     const mouthZone=smooth(1-Math.abs(y-lip.center[1])/(size*.65))*smooth(1-Math.abs(dx)/(halfMouth*3))*forward
     const noseZone=smooth(1-Math.abs(dx)/(size*.42))*smooth(1-Math.abs(y-noseY)/(size*.53))*forward
-    return eyeEdit(browEdit([x+dx*(jaw*.23*lower+mouth*.38*mouthZone),y,z+front*nose*size*.18*noseZone],id))
+    const cheekZone=smooth(1-Math.abs(y-(eye.center[1]-size*.55))/(size*.54))*
+      smooth(1-Math.abs(Math.abs(dx)-size*.82)/(size*.48))*forward
+    const chinZone=smooth((lip.center[1]-y)/(size*.83))*
+      smooth((y-(lip.center[1]-size*1.75))/(size*.52))*smooth(1-Math.abs(dx)/(size*1.28))*forward
+    return eyeEdit(browEdit([
+      x+dx*(jaw*.23*lower+mouth*.38*mouthZone+cheek*.14*cheekZone),
+      y+size*(mouthHeight*.10*mouthZone-chin*.18*chinZone),
+      z+front*size*(nose*.18*noseZone+cheek*.11*cheekZone)
+    ],id))
   }
   const changed=base.map(deform)
   // Columns of the Jacobian and cofactors for inverse-transpose normals.

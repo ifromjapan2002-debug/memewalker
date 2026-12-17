@@ -1,3 +1,4 @@
+import {manufacturedParts} from '../assets/creator-parts/index.js'
 import {bounds,colors,eyeChoices,faceChoices,heroineDraft,parts,visiblePresets,wardrobeChoices,isOriginalOutfit,usesLongDonor,randomStyle} from './creator-parts.js'
 import {avatarFile} from './creator-model.js'
 import {preview} from './creator-preview.js'
@@ -15,7 +16,7 @@ const groups={
 }
 const names={
   authoredLegVolume:'脚の太さ',authoredShoulders:'肩幅',authoredWaist:'ウエスト',authoredHipWidth:'ヒップ幅',authoredLegLength:'脚の長さ',
-  authoredBrowShape:'眉の形',authoredEyeWidth:'目の横幅',authoredEyeHeight:'目の縦幅',authoredEyeTilt:'目尻の角度',authoredEyeGap:'目と目の間隔',authoredAccessory:'髪飾り',authoredIrisStyle:'虹彩の質感',authoredFringe:'前髪',authoredCrownLock:'頭頂の毛束',
+  authoredBrowShape:'眉の形',authoredEyeWidth:'目の横幅',authoredEyeHeight:'目の縦幅',authoredEyeTilt:'目尻の角度',authoredEyeGap:'目と目の間隔',authoredAccessory:'髪飾り',authoredIrisStyle:'虹彩の質感',authoredCheeks:'頬の丸み',authoredChinLength:'あごの長さ',authoredMouthHeight:'口の位置',authoredFringe:'前髪',authoredCrownLock:'頭頂の毛束',
   authoredLongLength:'後ろ髪の長さ',authoredSkin:'肌の色調',authoredBottomMode:'ボトムスの色',authoredBottom:'ボトムスの色調',authoredShoes:'靴の色調',
   authoredMaleHair:'男性の髪型',authoredMaleOutfit:'男性の衣装',
   authoredHair:'後ろ髪・横髪',authoredOutfit:'実メッシュ衣装',
@@ -305,11 +306,19 @@ export async function openCreator({count=1,target=0}={}){
     for(const b of tabs.children)b.setAttribute('aria-current',b.id==='tab-'+tab)
     if(key==='base'){
       editor.innerHTML='<div><strong>プリセット</strong><div id="presets"></div></div><p>CC0 実メッシュは旧ベータ版サンプル由来の試作です（VRM 0.x）。独自生成プリセットは VRM 1.0。ドラッグで回転、ピンチで拡大します。「適用」で選んだ相手を交代し、選んだキャラの身長を変更します。再編集する場合は先に「保存一覧」で保存してください。</p><details><summary>同梱モデルの素材と利用条件</summary><p>旧ベータ版で個別にCC0公開された Sendagaya Shibu、Sendagaya Shino、Sakurada Fumiriya、HairSample_Male（pixiv Inc.）を使用。CC0の範囲で改変・商用利用・再配布が可能です。VRoid公式アプリや提携製品ではありません。</p><p>自作ブレザー・スカパン内側・星飾りはCC0素材ではありません。元のCC0素材の利用条件は変わりません。外部素材は個別の利用条件を確認してください。</p></details>'
+      const info=editor.querySelector('details')
+      for(const p of manufacturedParts){
+        const line=document.createElement('p')
+        line.textContent=p.title+'：'+p.credit.credit+'（'+p.credit.license+'）'+(p.credit.modifications?' '+p.credit.modifications:'')
+        const link=document.createElement('a')
+        link.href=p.credit.licenseUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent='　利用条件'
+        line.append(link);info.append(line)
+      }
       visiblePresets.forEach(([name,d,i])=>card(el('presets'),{name,style:d},()=>change(d),'preset-'+i))
     }else if(key==='records')showLibrary()
     else if(session.style.assetBase!==0){
       const male=session.style.assetBase===2
-      const available={face:['width','jaw','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredEyeGap','nose','lips'],color:male?['authoredSkin','iris']:['authoredSkin','authoredIrisStyle','iris'],hair:male?['authoredMaleHair','hair']:['authoredFringe','fringeLength','authoredHair','sideLength','backLength','authoredLongLength','hair','authoredAccessory','authoredCrownLock'],figure:['height','authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength','authoredLegVolume'],outfit:male?['authoredMaleOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']:['authoredOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']}
+      const available={face:['width','jaw','authoredEyeWidth','authoredEyeHeight','authoredEyeTilt','authoredEyeGap','authoredCheeks','authoredChinLength','nose','lips','authoredMouthHeight'],color:male?['authoredSkin','iris']:['authoredSkin','authoredIrisStyle','iris'],hair:male?['authoredMaleHair','hair']:['authoredFringe','fringeLength','authoredHair','sideLength','backLength','authoredLongLength','hair','authoredAccessory','authoredCrownLock'],figure:['height','authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength','authoredLegVolume'],outfit:male?['authoredMaleOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']:['authoredOutfit','jacketColor','authoredBottomMode','authoredBottom','trim','authoredShoes']}
       const note=document.createElement('p')
       note.textContent=male?'CC0 男性実メッシュ試作：男性専用のメッシュと骨格を保持します。流し髪・パーカーにそれぞれ独立交換できます。差し色は元のベストのネクタイ専用です。別パーツは試験的なフィットで、貫通する場合があります。色は元のテクスチャへの色調調整です。肌・衣装・靴の白は元の色を保ちます。':'前髪と後ろ髪は別々に選択できます。服を替えても、顔や髪は変わりません。衣装は動きによって貫通することがあります。'
       editor.append(note)

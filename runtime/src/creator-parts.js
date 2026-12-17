@@ -1,3 +1,4 @@
+import {manufacturedParts} from '../assets/creator-parts/index.js'
 // Original temporary modular avatar. All lengths are fractions of standing
 // height until serialization. Part numbers are append-only per category.
 export const parts = {
@@ -6,7 +7,7 @@ export const parts = {
   authoredMaleOutfit:['元のベスト','パーカー（CC0）'],
   authoredBottomMode:['上衣と同じ','個別指定'],
   authoredHair:['ボブ','ストレートロング','肩丈ミディアム','ウェーブロング','ショートボブ'],
-  authoredAccessory:['なし','髪リボンと星','素材の飾り'],
+  authoredAccessory:['なし','髪リボンと星','素材の飾り',...manufacturedParts.map(p=>p.title)],
   authoredFringe:['元の前髪','斜め流し','ぱっつん','シースルー風','短め'],
   authoredIrisStyle:['元の質感','明るい虹彩'],
   authoredCrownLock:['なし','トップの毛束'],
@@ -24,7 +25,7 @@ export const parts = {
   makeup:['なし','チーク','そばかす','リップ']
 }
 export const bounds = {
-  authoredEyeGap:[-100,100,1],authoredLegVolume:[-100,100,1],authoredShoulders:[-100,100,1],authoredWaist:[-100,100,1],authoredHipWidth:[-100,100,1],authoredLegLength:[-100,100,1],authoredEyeWidth:[-100,100,1],authoredEyeHeight:[-100,100,1],authoredEyeTilt:[-100,100,1],authoredLongLength:[85,115,1],height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
+  authoredCheeks:[-100,100,1],authoredChinLength:[-100,100,1],authoredMouthHeight:[-100,100,1],authoredEyeGap:[-100,100,1],authoredLegVolume:[-100,100,1],authoredShoulders:[-100,100,1],authoredWaist:[-100,100,1],authoredHipWidth:[-100,100,1],authoredLegLength:[-100,100,1],authoredEyeWidth:[-100,100,1],authoredEyeHeight:[-100,100,1],authoredEyeTilt:[-100,100,1],authoredLongLength:[85,115,1],height:[110,210,1], heads:[4,7,.1], shoulders:[80,120,1],
   faceShape:[-100,100,1],fringeLength:[80,120,1],sideLength:[75,130,1],backLength:[70,130,1],backVolume:[85,120,1],skirtLength:[100,125,1],
   arms:[85,115,1], legs:[88,112,1], build:[78,125,1],
   chestFit:[88,112,1],waistFit:[85,115,1],hipFit:[88,115,1],
@@ -42,7 +43,7 @@ export const colors = {
   trim:['#ffbf5e','#c6faef','#ff876d','#88c4ee','#ffb8c3','#98e49b','#efefea']
 }
 export const defaults = {
-  authoredEyeGap:0,authoredFringe:0,authoredIrisStyle:0,authoredCrownLock:0,authoredAccessory:2,authoredLegVolume:0,authoredBrowShape:0,authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0,authoredMaleHair:0,authoredMaleOutfit:0,authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
+  authoredCheeks:0,authoredChinLength:0,authoredMouthHeight:0,authoredEyeGap:0,authoredFringe:0,authoredIrisStyle:0,authoredCrownLock:0,authoredAccessory:2,authoredLegVolume:0,authoredBrowShape:0,authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0,authoredEyeWidth:0,authoredEyeHeight:0,authoredEyeTilt:0,authoredMaleHair:0,authoredMaleOutfit:0,authoredBottomMode:0,authoredLongLength:100,authoredSkin:'#ffffff',authoredBottom:'#ffffff',authoredShoes:'#ffffff',
   height:158,heads:4.8,shoulders:100,arms:100,legs:100,build:100,
   chestFit:100,waistFit:100,hipFit:100,
   width:0,jaw:0,eyeSize:0,eyeSpace:0,angle:0,nose:0,lips:0,brows:0,ears:0,
@@ -85,7 +86,12 @@ export const eyeChoices=[
 
 export const isOriginalOutfit=id=>id===2||id===3
 export const faceChoices={
-  contour:[['標準',{width:0,jaw:0}],['丸顔',{width:28,jaw:-23}],['卵型',{width:-26,jaw:-31}],['すっきり',{width:-6,jaw:38}]],
+  contour:[['標準',{width:0,jaw:0,authoredCheeks:0,authoredChinLength:0}],
+    ['丸顔',{width:28,jaw:-23,authoredCheeks:47,authoredChinLength:-35}],
+    ['卵型',{width:-26,jaw:-31,authoredCheeks:10,authoredChinLength:17}],
+    ['ほっそり',{width:-27,jaw:-8,authoredCheeks:-42,authoredChinLength:18}],
+    ['逆三角',{width:24,jaw:-47,authoredCheeks:16,authoredChinLength:22}],
+    ['すっきり',{width:-6,jaw:38,authoredCheeks:-18,authoredChinLength:-9}]],
   profile:[['標準',{nose:0}],['控えめ',{nose:-43}],['はっきり',{nose:51}]],
   mouth:[['標準',{lips:0}],['小さめ',{lips:-48}],['広め',{lips:49}]]
 }

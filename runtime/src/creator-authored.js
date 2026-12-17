@@ -1,3 +1,4 @@
+import {manufacturedParts} from '../assets/creator-parts/index.js'
 import {isOriginalOutfit,usesLongDonor} from './creator-parts.js'
 import {addHeroineOutfit,applyHeroineIris,draftTitle,projectRights,shapeHairProfile} from './creator-heroine-outfit.js'
 import {composeAuthoredParts} from './creator-authored-parts.js'
@@ -250,10 +251,15 @@ export function editAuthoredBase(d,bytes=base(d.assetBase===2?2:1)){
   vrm.meta.title='Meme Walker CC0 base edit'
   vrm.meta.author='pixiv Inc.; edited in Meme Walker'
   vrm.meta.reference=sourceTitle+((sourceTitle==='Sendagaya Shibu'&&(usesLongDonor(d.authoredHair)||d.authoredOutfit===1))?' + Sendagaya Shino':(male&&(d.authoredMaleHair===1||d.authoredMaleOutfit===1))?' + HairSample_Male':'')+' / VRoid Studio beta / CC0'
-  if(originalOutfit||editedIris||editedHair&&(d.authoredCrownLock===1||d.authoredAccessory===1)){
+  if(originalOutfit||editedIris||editedHair&&(d.authoredCrownLock===1||d.authoredAccessory===1||d.authoredAccessory>=3)){
     Object.assign(vrm.meta,{title:draftTitle,author:'pixiv Inc. (CC0 base); Meme Walker (original parts)',
       licenseName:'Other',otherLicenseUrl:projectRights,otherPermissionUrl:projectRights,commercialUssageName:'Disallow'})
     vrm.meta.reference+='; Meme Walker original parts are not CC0'
+  }
+  const selectedPart=!male&&manufacturedParts[d.authoredAccessory-3]
+  if(selectedPart){
+    const c=selectedPart.credit
+    vrm.meta.reference+='; '+[selectedPart.title,c.credit,c.source,c.license,c.licenseUrl,c.modifications].filter(Boolean).join(' | ')
   }
   const json=new TextEncoder().encode(JSON.stringify(j)),n=Math.ceil(json.length/4)*4
   const out=new Uint8Array(28+n+bin.length),v=new DataView(out.buffer)

@@ -1,3 +1,4 @@
+import {manufacturedParts} from '../assets/creator-parts/index.js'
 // Meme Walker original garment/accessory geometry, fitted to the pinned
 // Shibu rest rig. No model/texture taken from another character.
 import {BufferGeometry,Float32BufferAttribute} from 'three'
@@ -197,6 +198,8 @@ export function addHeroineOutfit(j,bin,d,garment){
   const shorts=shape(fabric('MW Original • Inner shorts',skortColor))
   const pin=shape(fabric('MW Original • Navy hair ribbon','#344471',.58))
   const skirt=shape(fabric('MW Original • Pleated skirt',skortColor))
+  const manufactured=manufacturedParts[d.authoredAccessory-3]
+  const decoration=manufactured?shape(fabric('MW original • '+manufactured.id,manufactured.color,.54,.08)):null
   const hairWhite=shape(fabric('MW Original • Hair ribbon stripe','#e6e9f3'))
   const hairGold=shape(fabric('MW Original • Star charm','#ba9559',.49,.22))
   const wisp=shape(fabric('MW Original • Crown lock',hex(d.hair,'#edc47f'),.66))
@@ -425,6 +428,15 @@ export function addHeroineOutfit(j,bin,d,garment){
   headPatch(hairGold,[[a+side*.023,1.520,-.041],[a+side*.026,1.520,-.041],[a+side*.042,1.444,-.055],[a+side*.039,1.444,-.055]])
   star(hairGold,[a+side*.040,1.440,-.056],.018)
   }
+  if(manufactured){
+    const side=usesLongDonor(d.authoredHair)?-1:1,x=side*.073,y=1.475
+    const positions=manufactured.mesh.vertices.map(([u,v,z])=>{
+      const px=x+u*.95-side*v*.22,py=y+v*.95+side*u*.22
+      const p=surface(px,py,-.075)
+      return decoration.v([px,py,p[2]+z-.0045],[['head',1]])
+    })
+    for(const [i,k,l] of manufactured.mesh.triangles)decoration.indices.push(positions[i],positions[k],positions[l])
+  }
   if(d.authoredCrownLock===1){
   const tuft=Array.from({length:18},(_,k)=>{
     const t=k/17,rx=.0038*(1-t)+.0006,angle=Math.PI*1.45*t
@@ -472,7 +484,7 @@ export function addHeroineOutfit(j,bin,d,garment){
   })
   // Add garnishes to the same rest skin as the torso. That makes exported
   // VRM, animation, body sculpt and live preview use the same deformation.
-  const active=pieces.filter(p=>p.indices.length&&(garment||[pin,hairWhite,hairGold,wisp].includes(p)))
+  const active=pieces.filter(p=>p.indices.length&&(garment||[pin,decoration,hairWhite,hairGold,wisp].includes(p)))
   if(active.length){
     const mesh=meshes.length
     meshes.push({name:garment?(summer?'MW original summer shirt and skort':'MW original blazer, skort lining and star'):'MW original independent hair details',primitives:active.map(p=>p.flush())})

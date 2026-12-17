@@ -6,7 +6,9 @@
   "scripts": {
     "build":"node build.mjs && node studio-build.mjs",
     "test":"node --test tests/*.test.*",
-    "smoke":"node tests/browser.mjs"
+    "smoke":"node tests/browser.mjs",
+    "build:web":"node creator-web-build.mjs",
+    "creator:audit":"node creator-production.mjs audit"
   },
   "dependencies": {
     "three":"0.169.0",
