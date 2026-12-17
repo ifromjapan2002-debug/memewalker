@@ -8,7 +8,7 @@ export const parts = {
   authoredBottomMode:['上衣と同じ','個別指定'],
   authoredHair:['ボブ','ストレートロング','肩丈ミディアム','ウェーブロング','ショートボブ'],
   authoredAccessory:['なし','髪リボンと星','素材の飾り',...manufacturedParts.map(p=>p.title)],
-  authoredFringe:['元の前髪','斜め流し','ぱっつん','シースルー風','短め'],
+  authoredFringe:['ベーシック','斜め流し','丸みのある前髪','束感のある前髪','短め'],
   authoredIrisStyle:['元の質感','明るい虹彩'],
   authoredCrownLock:['なし','トップの毛束'],
   authoredOutfit:['元の衣装','別衣装（CC0）','ブレザー＋スカパン','半袖シャツ＋スカパン'],

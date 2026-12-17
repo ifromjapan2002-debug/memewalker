@@ -487,3 +487,62 @@ test('authored body editing moves actual skin, clothes and rig together while re
     }
   }
 })
+
+test('each revised fringe bends the brow locks without moving the rear hair or facial geometry',()=>{
+  setAuthoredBase(authoredDonorBytes(),3)
+  for(const authoredHair of [0,1]){
+    const build=authoredFringe=>parseAuthored(editAuthoredBase({...d,authoredHair,authoredFringe},source),true)
+    const original=build(0)
+    const positions=({doc:j,bin},id)=>{
+      const a=j.accessors[id],b=j.bufferViews[a.bufferView],start=(b.byteOffset||0)+(a.byteOffset||0)
+      const view=new DataView(bin.buffer,bin.byteOffset+start)
+      return Array.from({length:a.count},(_,i)=>[0,4,8].map(k=>view.getFloat32(i*(b.byteStride||12)+k,true)))
+    }
+    const mesh=original.doc.meshes.find(m=>m.name==='MW Shino long hair')||original.doc.meshes[2]
+    const p=mesh.primitives[0].attributes.POSITION,face=original.doc.meshes[0].primitives[0].attributes.POSITION
+    const a=positions(original,p),originalFace=positions(original,face)
+    for(const variant of [1,2,3,4]){
+      const edited=build(variant),b=positions(edited,p)
+      let changed=0
+      a.forEach(([x,y,z],i)=>{
+        const [xx,yy,zz]=b[i],delta=Math.hypot(xx-x,yy-y,zz-z)
+        assert.ok(delta<.038,'fringe movement exceeded scalp-fitting range')
+        if(z>.02)assert.equal(delta,0,'rear hair moved')
+        if(delta>.001)changed++
+      })
+      assert.ok(changed>20,'fringe was not reshaped')
+      assert.deepEqual(positions(edited,face),originalFace)
+    }
+  }
+})
+
+test('summer shirt reaches the waistband with a closed torso and blazer buttons are seated domes',()=>{
+  const build=authoredOutfit=>parseAuthored(editAuthoredBase({...d,authoredOutfit},source),true)
+  const find=({doc},name)=>doc.meshes.at(-1).primitives.find(p=>doc.materials[p.material].name.endsWith(name))
+  const shirt=build(3),shirtShell=find(shirt,'Summer shirt')
+  const a=shirt.doc.accessors[shirtShell.attributes.POSITION],b=shirt.doc.bufferViews[a.bufferView]
+  const v=new DataView(shirt.bin.buffer,shirt.bin.byteOffset+(b.byteOffset||0)+(a.byteOffset||0))
+  for(let i=0;i<48;i++)assert.ok(v.getFloat32(i*12+4,true)<1,'tucked hem stops above waistband')
+  const id=shirt.doc.accessors[shirtShell.indices],ib=shirt.doc.bufferViews[id.bufferView]
+  const ix=new DataView(shirt.bin.buffer,shirt.bin.byteOffset+(ib.byteOffset||0)+(id.byteOffset||0))
+  assert.ok(Array.from({length:6},(_,i)=>ix.getUint16((47*6+i)*2,true)).includes(0),'front seam has an open slit')
+  for(const p of shirt.doc.meshes[1].primitives.filter(p=>/_SKIN$/.test(shirt.doc.materials[p.material].name))){
+    const ia=shirt.doc.accessors[p.indices],view=shirt.doc.bufferViews[ia.bufferView],vv=new DataView(shirt.bin.buffer,shirt.bin.byteOffset+(view.byteOffset||0)+(ia.byteOffset||0))
+    const pos=shirt.doc.accessors[p.attributes.POSITION],pb=shirt.doc.bufferViews[pos.bufferView]
+    const pv=new DataView(shirt.bin.buffer,shirt.bin.byteOffset+(pb.byteOffset||0)+(pos.byteOffset||0))
+    for(let i=0;i<ia.count;i+=3)assert.ok(![0,1,2].every(k=>{
+      const j=ia.componentType===5125?vv.getUint32((i+k)*4,true):vv.getUint16((i+k)*2,true)
+      const offset=j*(pb.byteStride||12),y=pv.getFloat32(offset+4,true)
+      return y>=.993&&y<=1.242&&Math.abs(pv.getFloat32(offset,true)-.00028)<.120
+    }),'covered navel triangle is still drawn')
+  }
+  const coat=build(2),buttons=find(coat,'Antique brass')
+  const pa=coat.doc.accessors[buttons.attributes.POSITION],pb=coat.doc.bufferViews[pa.bufferView]
+  const p=new DataView(coat.bin.buffer,coat.bin.byteOffset+(pb.byteOffset||0)+(pa.byteOffset||0))
+  for(let b=0;b<3;b++){
+    const row=b*49,crown=(row+48)*12
+    const rim=Array.from({length:16},(_,i)=>p.getFloat32((row+i)*12,true))
+    assert.ok(Math.min(...rim)>.002,'button overlaps opening')
+    assert.ok(p.getFloat32(crown+8,true)<p.getFloat32(row*12+8,true),'button has no domed profile')
+  }
+})

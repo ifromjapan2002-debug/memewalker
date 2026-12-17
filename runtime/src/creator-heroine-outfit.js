@@ -35,20 +35,76 @@ function front(x,y){
 }
 
 export function shapeHairProfile(j,bin,d){
-  if(!d.authoredFringe&&d.authoredHair!==3)return
+  if(!d.authoredFringe&&!d.authoredHair)return
   const mesh=j.meshes.find(m=>m.name==='MW Shino long hair')||j.meshes[2]
   const v=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
-  for(const id of new Set(mesh.primitives.map(p=>p.attributes.POSITION))){
-    const a=j.accessors[id],b=j.bufferViews[a.bufferView],stride=b.byteStride||12,base=(b.byteOffset||0)+(a.byteOffset||0)
+  const node=j.nodes.find(n=>j.meshes[n.mesh]===mesh)
+  const head=j.extensions.VRM.humanoid.humanBones.find(b=>b.bone==='head').node
+  const skin=j.skins[node.skin]
+  // Bend supported front locks from their own roots, not an XYZ selection
+  // that includes the temple/side hair or displaces the scalp attachment.
+  const rootBySlot=new Map()
+  function collect(index,root){
+    const slot=skin.joints.indexOf(index)
+    if(slot>=0)rootBySlot.set(slot,root)
+    for(const c of j.nodes[index].children||[])collect(c,root)
+  }
+  for(const index of j.nodes[head].children||[]){
+    const n=j.nodes[index],[x,y,z]=n.translation||[]
+    if(n.name.includes('HairJoint-')&&y>.117&&z<-.071)collect(index,[x,y,z])
+  }
+  function data(id){
+    const a=j.accessors[id],b=j.bufferViews[a.bufferView]
+    return [a,(b.byteOffset||0)+(a.byteOffset||0),b.byteStride]
+  }
+  const processed=new Set()
+  for(const {attributes} of mesh.primitives){
+    const id=attributes.POSITION
+    if(processed.has(id))continue
+    processed.add(id)
+    const [a,base,ps=12]=data(id),[,joint,js=8]=data(attributes.JOINTS_0)
+    const [,weight,ws=16]=data(attributes.WEIGHTS_0),[,normal,ns=12]=data(attributes.NORMAL)
+    const headY=(j.nodes[head].translation||[])[1]
+    // Compute absolute bind height, including the parents above the head.
+    let crown=headY,parent=head
+    for(;;){
+      parent=j.nodes.findIndex(n=>n.children?.includes(parent))
+      if(parent<0)break
+      crown+=j.nodes[parent].translation?.[1]||0
+    }
     const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
     for(let k=0;k<a.count;k++){
-      const at=base+k*stride,p=[0,4,8].map(i=>v.getFloat32(at+i,true))
+      const at=base+k*ps,p=[0,4,8].map(i=>v.getFloat32(at+i,true))
       const [x,y,z]=p
-      const w=smooth((-.038-z)/.045)*smooth((y-1.446)/.037)*smooth((1.594-y)/.072)
-      if(d.authoredFringe===1){p[0]+=.016*w;p[1]+=(.008+.019*clamp(x/.067,-1,1))*w}
-      if(d.authoredFringe===2)p[1]+=(.006-.006*clamp(Math.abs(x)/.080))*w
-      if(d.authoredFringe===3){p[0]+=.009*Math.sin(x*88)*w;p[1]+=(.010+.010*Math.cos(x*71))*w}
-      if(d.authoredFringe===4)p[1]+=.026*w
+      let m=0,rootX=0,rootY=0
+      for(let q=0;q<4;q++){
+        const r=rootBySlot.get(v.getUint16(joint+k*js+q*2,true))
+        if(!r)continue
+        const w=v.getFloat32(weight+k*ws+q*4,true)
+        m+=w;rootX+=r[0]*w;rootY+=r[1]*w
+      }
+      if(m>.0001){
+        const rx=rootX/m,ry=crown+rootY/m
+        // Small root-relative arcs keep donor volume and a smooth hairline.
+        // The brow limit lifts very low locks without creating a shelf.
+        const side=clamp(rx/.066,-1,1)
+        const atTip=yy=>m*smooth((ry+.018-yy)/.105)
+        function offset(yy){
+          const tip=atTip(yy),clearance=.010*smooth((1.482-yy)/.045)
+          const [dx,dy]=[[0,.003],[.019,.006+.011*side],[.001*side,.004+.012*Math.abs(side)],
+            [.005*side,.006+.009*Math.cos(side*4.8)],[.002*side,.023]][d.authoredFringe]||[0,0]
+          return [dx*tip,(dy+clearance)*tip,.0035*tip]
+        }
+        const o=offset(y),n0=offset(y-.0005),n1=offset(y+.0005)
+        for(let i=0;i<3;i++)p[i]+=o[i]
+        // For displacements depending on height, transform vertex normals
+        // by the inverse transpose of the deformation Jacobian.
+        const nt=normal+k*ns,n=[0,4,8].map(i=>v.getFloat32(nt+i,true))
+        const [dx,dy,dz]=n1.map((x,i)=>(x-n0[i])*1000)
+        n[1]=(n[1]-dx*n[0]-dz*n[2])/(1+dy)
+        const length=Math.hypot(...n)
+        if(length>0)for(let i=0;i<3;i++)v.setFloat32(nt+4*i,n[i]/length,true)
+      }
       if(d.authoredHair===3){
         const wave=smooth((1.439-y)/.212)*smooth((z+.024)/.080)
         p[0]+=.023*wave*Math.sin((y-1.077)*24+x*9)
@@ -186,6 +242,17 @@ export function addHeroineOutfit(j,bin,d,garment){
     pieces.push(api);return api
   }
   const summer=d.authoredOutfit===3
+  const summerProfiles=[
+    [.992,.123,-.103,.100],[1.015,.128,-.118,.099],[1.038,.131,-.137,.098],
+    ...profiles.filter(([y])=>y>=1.065).map(([y,w,f,b])=>[y,w*.99,f-.005*smooth((y-1.065)/.07)*(1-smooth((y-1.201)/.07)),b*.98])
+  ]
+  const shirtFront=(x,y)=>{
+    let i=summerProfiles.findIndex(r=>r[0]>=y)
+    if(i<=0)i=i===0?1:summerProfiles.length-1
+    const a=summerProfiles[i-1],b=summerProfiles[i],t=clamp((y-a[0])/(b[0]-a[0]))
+    const [,w,f,rear]=a.map((v,k)=>blend(v,b[k],t)),c=(f+rear)/2
+    return c+(f-c)*Math.sqrt(1-clamp(x/w,-.995,.995)**2)
+  }
   const cloth=hex(d.jacketColor,'#253659'),outer=cloth==='#ffffff'?'#263758':cloth
   const navy=shape(fabric(summer?'MW Original • Summer shirt':'MW Original • Blazer wool',summer&&cloth==='#ffffff'?'#e6e9f3':outer))
   const lapel=shape(fabric('MW Original • Lapel satin','#34486e'))
@@ -234,19 +301,20 @@ export function addHeroineOutfit(j,bin,d,garment){
   const jacketArc=(m,rows,offset=0)=>{
     const n=48,grid=rows.map(([y,w,f,b])=>{
       const edge=Math.asin(opening(y)/w)
-      return Array.from({length:n+1},(_,i)=>{
+      return Array.from({length:summer?n:n+1},(_,i)=>{
         const a=edge+(2*Math.PI-2*edge)*i/n
         const p=[mid+Math.sin(a)*w,y,(f+b)/2+Math.cos(a)*(f-b)/2+offset]
         return m.v(p,core(p))
       })
     })
-    for(let k=1;k<grid.length;k++)for(let i=0;i<n;i++)m.quad(grid[k-1][i],grid[k-1][i+1],grid[k][i+1],grid[k][i],true)
+    for(let k=1;k<grid.length;k++)for(let i=0;i<n;i++){
+      const next=summer?(i+1)%n:i+1
+      m.quad(grid[k-1][i],grid[k-1][next],grid[k][next],grid[k][i],true)
+    }
   }
   if(summer){
     // A tucked, fitted shirt with separately patterned short sleeves.
-    const shirtTail=[[1.007,.113,-.092,.087],[1.033,.121,-.109,.089],
-      ...profiles.filter(([y])=>y>=1.065).map(([y,w,f,b])=>[y,w*.95,f*.96,b*.92])]
-    jacketArc(navy,shirtTail)
+    jacketArc(navy,summerProfiles)
   }else{
     jacketArc(navy,profiles)
     jacketArc(white,[[.904,.178,-.171,.155],[.911,.175,-.168,.152]],-.001)
@@ -347,7 +415,7 @@ export function addHeroineOutfit(j,bin,d,garment){
         for(let k=0;k<=steps-i;k++){
           const u=i/steps,v=k/steps,w=1-u-v
           const x=w*a[0]+u*b[0]+v*c[0],y=w*a[1]+u*b[1]+v*c[1]
-          const p=[mid+x,y,front(x,y)-extra]
+          const p=[mid+x,y,(summer?shirtFront(x,y):front(x,y))-extra]
           grid[i][k]=m.v(p,core(p))
         }
       }
@@ -367,12 +435,27 @@ export function addHeroineOutfit(j,bin,d,garment){
     panel(white,[[x(.037),1.000],[x(.117),1.017],[x(.117),1.022],[x(.037),1.005]],.009)
     }
     panel(ribbon,[[x(.004),1.231],[x(.052),1.264],[x(.053),1.221],[x(.036),1.212]],.004)
-    panel(ribbon,[[x(.003),1.231],[x(.032),1.215],[x(.043),1.181],[x(.029),1.186],[x(.025),1.175]],-.002)
+    panel(ribbon,[[x(.003),1.231],[x(.032),1.215],[x(.043),1.181],[x(.029),1.186],[x(.025),1.175]],summer?.003:-.002)
   }
   panel(ribbon,[[-.013,1.222],[.013,1.222],[.012,1.246],[-.012,1.246]],.007)
-  if(!summer)for(const y of [1.045,.993,.944])panel(bronze,Array.from({length:10},(_,i)=>{
-    const a=i*Math.PI/5;return [.004+Math.sin(a)*.008,y+Math.cos(a)*.008]
-  }),.006)
+  // Put each button on the overlapping navy panel, not the center gap.
+  // A low dome on the local fabric tangent reads as sewn-on, not a ring.
+  if(!summer)for(const y of [1.044,1.002,.958]){
+    const r=.0058,x=opening(y+.006)+r+.002
+    const weights=core([mid+x,y])
+    const point=(dx,dy,lift)=>bronze.v([mid+x+dx,y+dy,front(x+dx,y+dy)-lift],weights)
+    let previous
+    for(const [radius,lift] of [[r,-.0006],[r,.0013],[r*.81,.0025]]){
+      const ring=Array.from({length:16},(_,i)=>{
+        const a=i*Math.PI/8
+        return point(radius*Math.cos(a),radius*Math.sin(a),lift)
+      })
+      if(previous)for(let i=0;i<16;i++)bronze.quad(previous[i],previous[(i+1)%16],ring[(i+1)%16],ring[i],true)
+      previous=ring
+    }
+    const crown=point(0,0,.0030)
+    for(let i=0;i<16;i++)bronze.indices.push(crown,previous[(i+1)%16],previous[i])
+  }
   const hair=hairPoints(j,bin)
   function surface(x,y,wantZ){
     let best=null,score=Infinity
@@ -473,7 +556,11 @@ export function addHeroineOutfit(j,bin,d,garment){
     const inside=i=>{
       const at=(w.byteOffset||0)+(v.byteOffset||0)+i*(w.byteStride||12)
       const x=view.getFloat32(at,true)-mid,y=view.getFloat32(at+4,true),z=view.getFloat32(at+8,true)-.005
-      return y>=.870&&y<=.982&&(x/.121)**2+(z/.094)**2<.94
+      const seat=y>=.870&&y<=.982&&(x/.121)**2+(z/.094)**2<.94
+      // A hidden strip under the tucked shirt prevents the painted navel
+      // on the source skin from poking through when waist and hips narrow.
+      const coveredTorso=summer&&y>=.993&&y<=1.242&&Math.abs(x)<.120
+      return seat||coveredTorso
     }
     const keep=[]
     for(let i=0;i<a.count;i+=3){
