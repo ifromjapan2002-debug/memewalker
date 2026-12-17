@@ -443,6 +443,20 @@ test('authored body editing moves actual skin, clothes and rig together while re
     const ids=w0.flatMap((v,i)=>Math.abs(v[1]-waistY)<.015&&Math.abs(v[0]-mid)>.055?[i]:[])
     assert.ok(ids.length>5)
     assert.ok(ids.some(i=>Math.abs(w1[i][0]-mid)>Math.abs(w0[i][0]-mid)*1.10))
+    const hipY=hips[1]-(hips[1]-(rig.bone('leftLowerLeg')[1]+rig.bone('rightLowerLeg')[1])/2)*.12
+    for(const options of [{},swap]){
+      const base=variant(options),wide=variant({...options,authoredHipWidth:100}),narrow=variant({...options,authoredHipWidth:-100})
+      const [points,larger,smaller]=[base,wide,narrow].map(({doc,bin})=>read(doc,bin,pos,3))
+      const hipIds=points.flatMap((v,i)=>Math.abs(v[1]-hipY)<.025&&Math.abs(v[0]-mid)>.055?[i]:[])
+      assert.ok(hipIds.length>5)
+      assert.ok(hipIds.some(i=>Math.abs(larger[i][0]-mid)>Math.abs(points[i][0]-mid)*1.12))
+      assert.ok(hipIds.some(i=>Math.abs(smaller[i][0]-mid)<Math.abs(points[i][0]-mid)*.88))
+      const kneeY=rig.bone('leftLowerLeg')[1]
+      for(const [i,v] of points.entries()){
+        assert.deepEqual(larger[i].slice(1),v.slice(1))
+        if(v[1]>=waistY||v[1]<=kneeY)assert.deepEqual(larger[i],v)
+      }
+    }
     const longer=variant({authoredLegLength:100}),shorter=variant({authoredLegLength:-100})
     assert.ok(leg(longer.doc,skeleton(longer.doc))>leg(a.doc,rig)*1.04)
     assert.ok(leg(shorter.doc,skeleton(shorter.doc))<leg(a.doc,rig)*.96)
@@ -451,8 +465,8 @@ test('authored body editing moves actual skin, clothes and rig together while re
     function top(s){return Math.max(...s.doc.meshes.flatMap(m=>m.primitives.map(p=>s.doc.accessors[p.attributes.POSITION].max?.[1]||0)))*scale(s.doc)}
     assert.ok(Math.abs(top(longer)-top(a))<.003)
     assert.ok(Math.abs(top(shorter)-top(a))<.003)
-    assert.deepEqual(editAuthoredBase({...style,authoredShoulders:0,authoredWaist:0,authoredLegLength:0},source),editAuthoredBase(style,source))
-    for(const [patch,reference] of [[{authoredShoulders:100,authoredWaist:-100,authoredLegLength:100},a],[{...swap,authoredShoulders:-100,authoredWaist:100,authoredLegLength:-100},variant(swap)],[{...swap,authoredShoulders:100,authoredWaist:-100,authoredLegLength:100},variant(swap)]]){
+    assert.deepEqual(editAuthoredBase({...style,authoredShoulders:0,authoredWaist:0,authoredHipWidth:0,authoredLegLength:0},source),editAuthoredBase(style,source))
+    for(const [patch,reference] of [[{authoredShoulders:100,authoredWaist:-100,authoredHipWidth:100,authoredLegLength:100},a],[{...swap,authoredShoulders:-100,authoredWaist:100,authoredHipWidth:-100,authoredLegLength:-100},variant(swap)],[{...swap,authoredShoulders:100,authoredWaist:-100,authoredHipWidth:100,authoredLegLength:100},variant(swap)]]){
       const state=variant(patch),{doc:j,bin}=state,r=skeleton(j)
       assert.deepEqual(j.meshes,reference.doc.meshes)
       assert.deepEqual(j.skins,reference.doc.skins)

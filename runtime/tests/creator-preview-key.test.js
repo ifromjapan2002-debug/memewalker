@@ -81,7 +81,7 @@ test('authored eye settings persist independently and undo to the previous shape
 })
 
 test('authored body controls preserve old saves, invalidate authored preview only and persist',()=>{
-  const keys=['authoredShoulders','authoredWaist','authoredLegLength']
+  const keys=['authoredShoulders','authoredWaist','authoredHipWidth','authoredLegLength']
   for(const k of keys){
     assert.equal(settings({})[k],0)
     assert.equal(settings({[k]:1000})[k],100)
@@ -93,10 +93,10 @@ test('authored body controls preserve old saves, invalidate authored preview onl
     }
   }
   const session=editSession({assetBase:1,height:162})
-  session.edit({authoredShoulders:65,authoredWaist:-50,authoredLegLength:80})
+  session.edit({authoredShoulders:65,authoredWaist:-50,authoredHipWidth:40,authoredLegLength:80})
   const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)}
   library(storage).save(null,'Body edit',session.style)
   const saved=library(storage).records[0].style
-  assert.deepEqual(keys.map(k=>saved[k]),[65,-50,80]);assert.equal(saved.height,162)
-  session.undo();assert.deepEqual(keys.map(k=>session.style[k]),[0,0,0])
+  assert.deepEqual(keys.map(k=>saved[k]),[65,-50,40,80]);assert.equal(saved.height,162)
+  session.undo();assert.deepEqual(keys.map(k=>session.style[k]),[0,0,0,0])
 })

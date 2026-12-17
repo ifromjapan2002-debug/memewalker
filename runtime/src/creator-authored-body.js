@@ -11,8 +11,8 @@ const dot=(a,b)=>a.reduce((n,v,i)=>n+v*b[i],0)
 const zero=[0,0,0]
 
 export function sculptAuthoredBody(j,bin,d){
-  const shoulder=signed(d.authoredShoulders),waist=signed(d.authoredWaist),leg=signed(d.authoredLegLength)
-  if(!shoulder&&!waist&&!leg)return 0
+  const shoulder=signed(d.authoredShoulders),waist=signed(d.authoredWaist),leg=signed(d.authoredLegLength),hip=signed(d.authoredHipWidth)
+  if(!shoulder&&!waist&&!leg&&!hip)return 0
   const vrm=j.extensions.VRM,parent=new Map(),world=new Map(),active=new Set()
   j.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>{
     if(parent.has(c))throw Error('Multiple authored rig parents')
@@ -31,10 +31,16 @@ export function sculptAuthoredBody(j,bin,d){
   const hips=bone('hips'),spine=bone('spine'),chest=bone('chest'),neck=bone('neck')
   const armL=bone('leftUpperArm'),armR=bone('rightUpperArm')
   const armY=(armL[1]+armR[1])/2,armX=Math.abs(armL[0]-armR[0])/2,mid=hips[0]
+  const knee=(bone('leftLowerLeg')[1]+bone('rightLowerLeg')[1])/2
   const ankle=(bone('leftFoot')[1]+bone('rightFoot')[1])/2
   const waistY=hips[1]+(spine[1]-hips[1])*.8
   const waistLow=hips[1]-(chest[1]-hips[1])*.22,waistHigh=chest[1]+(armY-chest[1])*.18
   if(!(ankle<hips[1]&&waistLow<waistY&&waistY<waistHigh&&chest[1]<armY&&armY<neck[1]&&armX>.06))throw Error('Unexpected body landmarks')
+  // Fade the lateral hip edit to zero at the waist and above the knee.
+  // Keep the pelvis centre and front/back depth unchanged.
+  const hipLow=hips[1]-(hips[1]-knee)*.48
+  const hipY=hips[1]-(hips[1]-knee)*.12
+  if(hip&&!(ankle<knee&&knee<hipLow&&hipLow<hipY&&hipY<waistY))throw Error('Unexpected hip landmarks')
   const length=leg*(hips[1]-ankle)*.10
   function deform([x,y,z]){
     const dx=x-mid,dist=Math.abs(dx)
@@ -46,8 +52,9 @@ export function sculptAuthoredBody(j,bin,d){
     const shoulderWeight=core*(1-outer)+arm*outer
     const shift=Math.sin(Math.PI/2*Math.max(-1,Math.min(1,dx/armX)))*armX*.14*shoulder*shoulderWeight
     const waistWeight=smooth((y-waistLow)/(waistY-waistLow))*smooth((waistHigh-y)/(waistHigh-waistY))
+    const hipWeight=hip?smooth((y-hipLow)/(hipY-hipLow))*smooth((waistY-y)/(waistY-hipY)):0
     const dy=length*smooth((y-ankle)/(hips[1]-ankle))
-    return [x+shift+dx*.15*waist*waistWeight,y+dy,z+(z-spine[2])*.10*waist*waistWeight]
+    return [x+shift+dx*.15*waist*waistWeight+dx*.16*hip*hipWeight,y+dy,z+(z-spine[2])*.10*waist*waistWeight]
   }
   const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength)
   function accessor(id,type,size){
