@@ -1,5 +1,5 @@
 import {extractVideo} from './studio-video.js'
-import {sampleStudio,validatePose} from './studio-pose.js'
+import {sampleStudio,validatePose,qualityWarning} from './studio-pose.js'
 import {encodeVRMA} from './studio-vrma.js'
 export {sampleStudio}
 
@@ -103,7 +103,7 @@ export async function openStudio() {
       </div>
     </section>`
   const $=id=>modal.querySelector('#ai-'+id)
-  const status=msg=>{$('info').textContent=msg}
+  const status=msg=>{const warning=qualityWarning(clip);$('info').textContent=warning?msg+' ・ '+warning:msg}
   let clip=null, current=null, playing=false, tick=0, start=0, chosen=null
   function paint() {
     const t=playing ? (performance.now()-start)/1000%clip.duration : Number($('scrub').value)

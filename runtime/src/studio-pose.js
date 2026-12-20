@@ -9,6 +9,16 @@ const median = values => values.sort((a,b) => a-b)[Math.floor(values.length/2)]
 const finiteVector = (p, bound=5) => p && [p.x,p.y,p.z].every(v => Number.isFinite(v) && Math.abs(v) < bound)
 const validPoint = p => finiteVector(p) && Number.isFinite(p.visibility) && p.visibility >= 0 && p.visibility <= 1
 const bones = [[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[24,26],[26,28]]
+const critical = new Set([11,12,13,14,15,16,23,24,25,26,27,28])
+// Process proximal joints before their descendants. Use the parent joint as
+// the origin when repairing an occluded arm/leg so it follows body motion.
+const parents = [null,0,1,2,0,4,5,3,6,0,0,null,null,11,12,13,14,15,16,15,16,15,16,null,null,23,24,25,26,27,28,27,28]
+const add = (a,b)=>({x:a.x+b.x,y:a.y+b.y,z:a.z+b.z})
+const sub = (a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z})
+const zero = {x:0,y:0,z:0}
+const observed = p=>p && p.visibility>=.4
+const shortGap = fps=>Math.floor(fps*.6)
+const recovery = fps=>Math.max(2,Math.round(fps*.25))
 export const studioFPS = 15
 export const maxSeconds = 60
 
@@ -43,52 +53,92 @@ function repair(samples, ok, combine) {
   return maxGap
 }
 
-function smooth(series, base) {
-  // Bidirectional adaptive IIR. Fast limbs retain detail, a quiet held pose
-  // is filtered more heavily. Two passes limit the phase lag of a single EMA.
-  let prev
-  for (let pass=0; pass<2; ++pass) {
-    prev = series[0]
-    for (let i=1; i<series.length; ++i) {
-      const p = series[i]
-      const alpha = clamp(base + length(p,prev)*3, base, 0.9)
-      prev = series[i] = {...p, ...lerp(prev,p,alpha)}
-    }
-    series.reverse()
+// A symmetric, motion-adaptive 3-tap filter avoids phase lag and leaves
+// fast changes almost intact. In a still pose it attenuates small jitter.
+// It also avoids pulling a reliable frame toward a guessed/occluded point.
+function smooth(series, fps, unit=1) {
+  const src=series.slice()
+  for(let i=1;i<src.length-1;i++){
+    const a=src[i-1], p=src[i], b=src[i+1]
+    if(p.visibility>=.4 && (a.visibility<.4 || b.visibility<.4)) continue
+    const speed=(length(p,a)+length(p,b))*.5*fps/unit
+    const weight=.24/(1+(speed/.48)**2)
+    series[i]={...p,...lerp(p,lerp(a,b,.5),2*weight)}
   }
 }
 
-export function compilePose(measurements, duration) {
+// Do not turn a low-confidence landmark into a confident detection. Short
+// losses use interpolation relative to the parent. A long partial loss holds
+// the last measured relative pose and eases only near the recovery; it is
+// explicitly marked as provisional (not a recovered dance motion).
+function repairJoint(series, reliable, parent, fps) {
+  let longest=0,last=-1
+  for(let i=0;i<=series.length;i++){
+    if(i<series.length&&!reliable[i])continue
+    const gap=i-last-1
+    longest=Math.max(longest,gap)
+    if(!gap){last=i;continue}
+    if(last<0&&i===series.length){
+      for(let j=0;j<i;j++)series[j]={...series[j],visibility:0}
+      return longest
+    }
+    const left=last<0?i:last,right=i===series.length?last:i
+    const a=sub(series[left],parent?.[left]||zero)
+    const b=sub(series[right],parent?.[right]||zero)
+    for(let j=last+1;j<i;j++){
+      let w=left===right?0:(j-last)/(i-last)
+      if(gap>shortGap(fps)&&left!==right){
+        const u=clamp((j-(i-recovery(fps)))/recovery(fps),0,1)
+        w=u*u*(3-2*u)
+      }
+      series[j]={...add(lerp(a,b,w),parent?.[j]||zero),
+        visibility:gap>shortGap(fps)?.18:.35}
+    }
+    last=i
+  }
+  return longest
+}
+
+export function compilePose(measurements, duration, fps=studioFPS) {
   const valid = measurements.filter(Boolean)
   const count = measurements.length
   if (valid.length < Math.max(4,count*.6)) throw Error('全身を検出できません。明るい場所で1人だけ映してください。')
   const kept = measurements.slice()
   const gap = repair(kept, Boolean, (a,b,r) => ({
     center:lerp(a.center,b.center,r),
-    // A missing frame cannot be more trustworthy than either endpoint.
     landmarks:a.landmarks.map((p,j)=>({...lerp(p,b.landmarks[j],r),
       visibility:Math.min(p.visibility,b.landmarks[j].visibility)}))
   }))
-  if (gap > studioFPS) throw Error('1秒を超えて人物が隠れています。動画を短く切り出してください。')
+  if (gap > fps) throw Error('1秒を超えて人物が隠れています。動画を短く切り出してください。')
   const height = clamp(median(valid.map(m=>m.span)) / .3, .18, 2.5)
-  const centers = kept.map(m=>m.center)
-  smooth(centers,.32)
+  const centers = kept.map(m=>({...m.center}))
+  smooth(centers,fps,height)
   const frames = centers.map(center=>({
     root:{x:(center.x-centers[0].x)/height,y:(center.y-centers[0].y)/height,z:0},
     landmarks:[]
   }))
   let lowConfidence = 0
+  const jointGaps=[], processed=[]
   for (let j=0; j<33; ++j) {
-    const series = kept.map(m=>m.landmarks[j])
-    lowConfidence += series.filter(p=>p.visibility<.4).length
-    repair(series, p=>p.visibility>=.4, blend)
-    smooth(series,.4)
+    const series = kept.map(m=>({...m.landmarks[j]}))
+    // A missing entire frame counts as missing for every joint. Do not
+    // calculate confidence from already-interpolated points.
+    const reliable=measurements.map(m=>observed(m?.landmarks[j]))
+    const missing=reliable.filter(v=>!v).length
+    lowConfidence += missing
+    if(critical.has(j)&&missing===count)
+      throw Error('腕や脚を検出できません。全身が映る動画を選択してください。')
+    const longest=repairJoint(series,reliable,processed[parents[j]],fps)
+    jointGaps.push(longest)
+    smooth(series,fps)
+    processed.push(series)
     series.forEach((p,i)=>frames[i].landmarks.push({...p}))
   }
   // Preserve measured limb directions with per-clip median segment lengths.
   for (const [a,b] of bones) {
-    const lengths = frames.map(({landmarks:p})=>length(p[a],p[b]))
-    const target = median(lengths)
+    const reliableLengths = valid.filter(({landmarks:p})=>observed(p[a])&&observed(p[b]))
+      .map(({landmarks:p})=>length(p[a],p[b]))
+    const target = median(reliableLengths.length?reliableLengths:frames.map(({landmarks:p})=>length(p[a],p[b])))
     if (target<.04 || target>.9) continue
     for (const {landmarks:p} of frames) {
       const d = length(p[a],p[b])
@@ -100,18 +150,29 @@ export function compilePose(measurements, duration) {
       for (const i of chain) for (const axis of ['x','y','z']) p[i][axis] += delta[axis]
     }
   }
-  const clip = {kind:'mwpose/1', fps:studioFPS, duration, frames,
-    detected:valid.length, lowConfidence:Math.round(100*lowConfidence/(count*33))}
+  const clip = {kind:'mwpose/1', fps, duration, frames,
+    detected:valid.length, lowConfidence:Math.round(1000*lowConfidence/(count*33))/10, quality:{jointGaps}}
   return validatePose(clip)
 }
 
 export function validatePose(clip) {
-  if (clip?.kind !== 'mwpose/1' || clip.fps !== studioFPS || !Number.isFinite(clip.duration) ||
+  if (clip?.kind !== 'mwpose/1' || ![studioFPS,30].includes(clip.fps) || !Number.isFinite(clip.duration) ||
       clip.duration <= 0 || clip.duration > maxSeconds || !Array.isArray(clip.frames) ||
-      clip.frames.length < 4 || clip.frames.length !== Math.ceil(clip.duration*studioFPS) ||
+      clip.frames.length < 4 || clip.frames.length !== Math.ceil(clip.duration*clip.fps) ||
       !clip.frames.every(f=>finiteVector(f?.root,10) && Array.isArray(f.landmarks) &&
         f.landmarks.length===33 && f.landmarks.every(validPoint))) throw Error('モーション形式が正しくありません。')
+  if(clip.quality!==undefined && (!Array.isArray(clip.quality?.jointGaps)||
+    clip.quality.jointGaps.length!==33||
+    !clip.quality.jointGaps.every(n=>Number.isInteger(n)&&n>=0&&n<=clip.frames.length)))
+    throw Error('モーション形式が正しくありません。')
   return clip
+}
+
+export function qualityWarning(clip) {
+  if(!clip?.quality)return ''
+  const names=[[13,'左ひじ'],[14,'右ひじ'],[15,'左手首'],[16,'右手首'],[25,'左ひざ'],[26,'右ひざ'],[27,'左足首'],[28,'右足首']]
+  const flagged=names.filter(([i])=>clip.quality.jointGaps[i]>shortGap(clip.fps))
+  return flagged.length ? '長い遮蔽：'+flagged.map(([i,name])=>name+' '+(clip.quality.jointGaps[i]/clip.fps).toFixed(1)+'秒').join('、')+'。欠落区間は推定のため、動作を確認してください。' : ''
 }
 
 export function sampleStudio(clip, timeInSeconds, rootMotion=true) {

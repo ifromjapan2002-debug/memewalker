@@ -417,7 +417,9 @@ function inferred(rig,ai,t) {
   const face = delta(8,7);
   const nose = p[0].clone().sub(p[7].clone().lerp(p[8],.5));
   const faceUp = V().crossVectors(nose,face);
-  pose.d.head = faceUp.lengthSq()>1e-7 ? frameRotation(face,faceUp) : pose.d.spine;
+  const faceConfidence=smooth((Math.min(...[0,7,8].map(i=>points[i].visibility??1))-.12)/.28);
+  pose.d.head = faceUp.lengthSq()>1e-7 ?
+    pose.d.spine.clone().slerp(frameRotation(face,faceUp),faceConfidence) : pose.d.spine;
   let ground = -Infinity;
   for (const {arm,leg,s} of rig.limbs) {
     const j = s===1?0:1;
@@ -427,14 +429,35 @@ function inferred(rig,ai,t) {
       if (Math.min(u.lengthSq(),v.lengthSq()) > .0001 &&
         [start,start+2,start+4].every(i=>(points[i].visibility ?? 1)>.12)) {
         aim(pose,chain,u,v);
+        if(chain===arm){
+          // The landmark model also estimates the pinky/index bases. Use
+          // their midpoint as a reliable approximate palm direction. Keep
+          // fingers independent and bound wrist bend (no inferred palm twist).
+          const wrist=15+j, pinky=17+j, index=19+j;
+          const hand=p[pinky].clone().lerp(p[index],.5).sub(p[wrist]);
+          const confidence=smooth((Math.min(...[wrist,pinky,index].map(i=>points[i].visibility??1))-.35)/.35);
+          if(hand.length()>.025 && hand.length()<.22 && confidence>0){
+            const lower=pose.d[arm.b.name];
+            const dir=arm.v.clone().applyQuaternion(lower);
+            const bend=new Quaternion().setFromUnitVectors(dir,hand.normalize());
+            const angle=Q().angleTo(bend);
+            const weight=confidence*Math.min(1,.95/Math.max(angle,1e-6));
+            pose.d[arm.c.name]=Q().slerp(bend,weight).multiply(lower);
+          }
+        }
       }
       if (chain === leg) {
-        const ankleY = leg.a.p.y +
+        const ankleY = jointOrigin(leg.a,pose).y +
           leg.A * leg.u.clone().applyQuaternion(pose.d[leg.a.name]).y +
           leg.B * leg.v.clone().applyQuaternion(pose.d[leg.b.name]).y;
-        ground = Math.max(ground,leg.c.p.y-ankleY);
         const toes = delta(29+j,31+j);
-        pose.d[leg.c.name] = Q(clamp(Math.atan2(-toes.y,Math.hypot(toes.z,toes.x)),-.38,.85));
+        const confidence=smooth((Math.min(points[29+j].visibility??1,points[31+j].visibility??1)-.12)/.28);
+        const pitch=confidence*clamp(Math.atan2(-toes.y,Math.hypot(toes.z,toes.x)),-.38,.85);
+        pose.d[leg.c.name] = Q(pitch);
+        // When the rig's sole geometry is known, keep the low end of a
+        // rotating shoe above the floor rather than its ankle alone.
+        const soleY=leg.sole?Math.min(...Object.values(leg.sole).map(v=>v.clone().applyQuaternion(pose.d[leg.c.name]).y)):-leg.c.p.y;
+        ground = Math.max(ground,-(ankleY+soleY));
       }
     }
   }

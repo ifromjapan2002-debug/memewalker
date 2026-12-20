@@ -64,6 +64,8 @@ try {
   const path=await (await download).path()
   const clip=validatePose(JSON.parse(await readFile(path,'utf8')))
   assert.ok(clip.detected>0)
+  assert.equal(clip.fps,15)
+  assert.equal(clip.quality.jointGaps.length,33)
   const binary=page.waitForEvent('download')
   await page.click('#ai-vrma')
   const bytes=await readFile(await (await binary).path())
