@@ -90,3 +90,92 @@ test('follow does not restart on tracking noise but approach still respects its 
   assert.equal(companionDistance('approach',.68,.7,true),0)
   assert.ok(Math.abs(companionDistance('approach',.71,.7,false)-.01)<1e-8)
 })
+
+// Use the actual built-in VRM creator model, which has a forward toe bone.
+// Check the planted *sole* contact instead of forcing the ankle itself
+// to remain motionless during heel strike and push-off.
+test('human profile transfers weight, counter-rotates hips and chest and rolls the planted sole',async()=>{
+  const {avatarFile}=await import('../src/creator-model.js')
+  const {defaults}=await import('../src/creator-parts.js')
+  const {Quaternion}=await import('three')
+  const actor=await loadModel(avatarFile(defaults))
+  try{
+    const d=createDriver(actor), dt=1/120, stride=Math.min(.66,1.42*d.rig.length)
+    const {hips,spine}=d.rig.joints
+    const rest=hips.b.getWorldQuaternion(new Quaternion())
+    const spineRest=spine.b.getWorldQuaternion(new Quaternion())
+    const legs=d.rig.limbs.map(({leg})=>({leg,rest:leg.c.b.getWorldQuaternion(new Quaternion()).invert(),last:{},roll:0,contacts:0}))
+    let minY=Infinity, maxY=-Infinity, minX=Infinity, maxX=-Infinity, counter=0
+    for(let i=0;i<360;i++){
+      const distance=i*.7*dt
+      actor.root.position.z=distance
+      d.pose({action:'walk',time:i*dt,distance,dt})
+      actor.update(dt,i*dt,false,false,false)
+      const hip=hips.b.getWorldQuaternion(new Quaternion()).multiply(rest.clone().invert())
+      const torso=spine.b.getWorldQuaternion(new Quaternion()).multiply(spineRest.clone().invert())
+      if(hip.y*torso.y<0)counter++
+      minY=Math.min(minY,actor.body.position.y);maxY=Math.max(maxY,actor.body.position.y)
+      minX=Math.min(minX,actor.body.position.x);maxX=Math.max(maxX,actor.body.position.x)
+      for(const [j,o] of legs.entries()){
+        assert.ok(o.leg.sole)
+        const phase=(distance/stride+.3+j*.5)%1
+        const foot=o.leg.c.b, q=foot.getWorldQuaternion(new Quaternion()).multiply(o.rest)
+        o.roll=Math.max(o.roll,q.angleTo(new Quaternion()))
+        const pos=foot.getWorldPosition(new Vector3())
+        for(const [name,offset] of Object.entries(o.leg.sole)){
+          const p=offset.clone().applyQuaternion(q).add(pos)
+          assert.ok(p.y>=-1e-5,'sole penetrated floor')
+          const contact=phase<.115?name==='heel':phase<.49?true:phase<.60?name==='toe':false
+          if(contact){
+            assert.ok(Math.abs(p.y)<1e-5,'stance contact lost')
+            if(o.last[name])assert.ok(p.distanceTo(o.last[name])<1e-5,'planted sole slipped')
+            o.contacts++
+            o.last[name]=p
+          }else delete o.last[name]
+        }
+      }
+    }
+    assert.ok(counter>180 && maxX-minX>.015 && maxY-minY>.006)
+    for(const o of legs)assert.ok(o.roll>.28 && o.contacts>220)
+    // Changing action must not leave the measured pelvis rotation behind.
+    for(const action of ['idle','sit','dance','idle']){
+      for(let i=0;i<75;i++)d.pose({action,dt,time:i*dt,distance:2.1})
+      assert.ok(hips.b.getWorldQuaternion(new Quaternion()).angleTo(rest)<1e-5)
+    }
+  }finally{actor.dispose()}
+})
+
+test('measured curve and heel-to-toe cycle are periodic and symmetrized',async()=>{
+  const {humanWalk,footRoll}=await import('../src/walk-profile.js')
+  const p=humanWalk(.17), q=humanWalk(.67), end=humanWalk(1), start=humanWalk(0)
+  for(const k of Object.keys(start))assert.ok(Math.abs(start[k]-end[k])<1e-10)
+  for(const k of ['sway','yaw','roll','torsoYaw','torsoRoll'])assert.ok(Math.abs(p[k]+q[k])<1e-10)
+  for(const k of ['rise','pitch'])assert.ok(Math.abs(p[k]-q[k])<1e-10)
+  assert.equal(footRoll(0),footRoll(1))
+  assert.ok(footRoll(0)<0 && footRoll(.25)===0 && footRoll(.6)>.3)
+})
+
+test('stopping from each gait phase keeps estimated heel and toe above floor',async()=>{
+  const {avatarFile}=await import('../src/creator-model.js')
+  const {defaults}=await import('../src/creator-parts.js')
+  const {Quaternion}=await import('three')
+  const actor=await loadModel(avatarFile(defaults))
+  try{
+    const driver=createDriver(actor), dt=1/120, stride=Math.min(.66,1.42*driver.rig.length)
+    for(let j=0;j<24;j++){
+      driver.reset()
+      const legs=driver.rig.limbs.map(({leg})=>({leg,rest:leg.c.b.getWorldQuaternion(new Quaternion()).invert()}))
+      const distance=j*stride/24
+      driver.pose({action:'walk',distance,dt})
+      for(let i=0;i<40;i++){
+        driver.pose({action:'idle',distance,dt,time:i*dt})
+        actor.update(dt,i*dt,false,false,false)
+        for(const {leg,rest} of legs){
+          const foot=leg.c.b, q=foot.getWorldQuaternion(new Quaternion()).multiply(rest)
+          const pos=foot.getWorldPosition(new Vector3())
+          for(const off of Object.values(leg.sole))assert.ok(off.clone().applyQuaternion(q).add(pos).y>=-1e-5)
+        }
+      }
+    }
+  }finally{actor.dispose()}
+})

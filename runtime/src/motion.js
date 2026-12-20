@@ -1,6 +1,7 @@
 // Poses use the actor frame (+Z forward, Y up, units = standing heights).
 // Neither the native anchor nor the imported mesh's bind matrices are modified.
 import { Vector3, Quaternion, Euler, Matrix4, MathUtils } from 'three';
+import { humanWalk, footRoll } from './walk-profile.js';
 export { createDemo } from './demo.js';
 
 const V = (x,y,z) => new Vector3(x,y,z);
@@ -18,7 +19,7 @@ const segments = {
   Shoulder:['shoulder','clavicle','肩'],UpperArm:['upperarm','arm','腕'],LowerArm:['lowerarm','forearm','elbow','ひじ','肘'],
   Hand:['hand','wrist','手首','手腕'],UpperLeg:['upperleg','upleg','thigh','足','脚','大腿'],
   LowerLeg:['lowerleg','knee','shin','leg','ひざ','膝','小腿'],Foot:['foot','ankle','足首'],
-  Eye:['eye','目']
+  Toes:['toes','toe','つま先'],Eye:['eye','目']
 };
 for (const [name,,jp] of sides) {
   for (const [suffix,labels] of Object.entries(segments)) {
@@ -74,6 +75,17 @@ export function bind(actor) {
     s,arm:chain(joints[side+'UpperArm'],joints[side+'LowerArm'],joints[side+'Hand']),
     leg:chain(joints[side+'UpperLeg'],joints[side+'LowerLeg'],joints[side+'Foot'])
   }));
+  // Roll the sole only when the rig exposes a credible forward toe joint.
+  // Other rigs retain the exact planted-ankle gait rather than guessing a foot.
+  for (const [i,[side]] of sides.entries()) {
+    const leg=limbs[i].leg, toe=joints[side+'Toes'];
+    if(!leg||!toe||toe.parent!==leg.c) continue;
+    const f=toe.p.clone().sub(leg.c.p), span=leg.A+leg.B;
+    if(f.z>.045*span && f.z<.45*span && Math.abs(f.x)<.6*f.z &&
+       leg.c.p.y>0 && leg.c.p.y<.28*span) {
+      leg.sole={heel:V(0,-leg.c.p.y,-.45*f.z), toe:V(f.x,-leg.c.p.y,1.25*f.z)};
+    }
+  }
   const legs = limbs.map(l=>l.leg).filter(Boolean);
   const length = legs.length ? Math.min(...legs.map(l=>l.A+l.B)) : .45;
   const hip = legs.length ? legs.reduce((v,l)=>v.add(l.a.p),V()).divideScalar(legs.length) :
@@ -126,6 +138,17 @@ export function apply(actor,rig,pose) {
 }
 const temp = new Quaternion();
 
+// A rotating hip changes the position of its child thigh socket. Match
+// apply()'s absolute-delta frames before solving either leg, including blends.
+function jointOrigin(j,pose) {
+  if(!j.parent) return j.p.clone();
+  let p=j.parent;
+  while(p&&!pose.d[p.name])p=p.parent;
+  const offset=j.p.clone().sub(j.parent.p);
+  if(p)offset.applyQuaternion(pose.d[p.name]);
+  return jointOrigin(j.parent,pose).add(offset);
+}
+
 function strideTarget(phase,stride,running,human) {
   const stance = running ? .39 : .6;
   const u = clamp((phase-stance)/(1-stance),0,1);
@@ -162,6 +185,8 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,support=0) {
   const stride = strideLength(rig,run,human);
   const phase = ((distance/stride+(run ? .195 : .30))%1+1)%1;
   const beat = tau*phase;
+  const natural=human && action==='walk' ? humanWalk(phase) : null;
+  pose.soleRoll=!!natural;
   const breath = sin(t*1.55+style*.61);
   const shift = pose.shift;
   let lean = .018, twist = .012*breath, tilt = 0;
@@ -183,6 +208,17 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,support=0) {
     twist = (run?.19:human?.075:.094)*cos(beat-.35);
     tilt = (human?-.027:-.043)*sin(beat);
     head = -.73*lean;
+    if(natural){
+      // Measured pelvis lift, lateral transfer and opposing thorax twist.
+      // Adapt the translations to this character's leg length and reach.
+      shift.x=L*natural.sway;
+      shift.y=-.008*L-.32*drop+L*natural.rise;
+      lean=.035+natural.pitch*.35;
+      twist=natural.torsoYaw;
+      tilt=natural.torsoRoll;
+      head=-lean*.85;
+      if(joints.hips)pose.d.hips=Q(natural.pitch,natural.yaw,natural.roll);
+    }
   } else if (action==='idle' && human) {
     // Six neutral personality presets; independent slow, bounded weight shifts.
     const s=[1,-1,1,-1,1,-1][style]||1;
@@ -237,14 +273,32 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,support=0) {
     shift.y = -.011*L*(1+breath);
   }
 
+  pose.d.spine = Q(lean,twist,tilt);
+  if(natural){
+    // Keep the rib cage distinct from the pelvis, without overtwisting the
+    // neck. All quantities here are actor-frame rotations, not additive Euler angles.
+    if(joints.chest)pose.d.chest=Q(lean,twist*1.12,tilt*.85);
+    if(joints.upperChest)pose.d.upperChest=Q(lean,twist*1.16,tilt*.75);
+  }
+  pose.d.head = Q(lean+head,twist*.32,tilt*.37);
   const feet = [];
   let pelvisLimit = Infinity;
   for (const {leg,s} of limbs) {
     if (!leg) continue;
-    const f = walking ? strideTarget((phase+(s<0?.5:0))%1,stride,run,human) : {z:0,y:0,pitch:0};
+    const p=(phase+(s<0?.5:0))%1;
+    const f = walking ? strideTarget(p,stride,run,human) : {z:0,y:0,pitch:0};
     const ankle = leg.c.p.clone();
     ankle.z += f.z;
     ankle.y += f.y;
+    if(natural && leg.sole){
+      // Rotate around the rear or front sole contact, not the ankle.
+      // The world-space pivot remains stationary during the respective
+      // part of stance; during swing the same correction gives clearance.
+      f.pitch=footRoll(p);
+      const pivot=p<.60 ? (f.pitch<0?leg.sole.heel:leg.sole.toe) :
+        leg.sole.heel.clone().lerp(leg.sole.toe,smooth((f.pitch+.035)/.070));
+      ankle.add(pivot).sub(pivot.clone().applyQuaternion(Q(f.pitch)));
+    }
     if (inSeat) {
       // Tilt the thigh slightly for nonstandard seats. Once the chair is
       // too high for the feet to reach, let the shins hang freely.
@@ -258,33 +312,34 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,support=0) {
       f.pitch = .45*flight;
     }
     if (action!=='sleep') {
-      const dx = ankle.x-leg.a.p.x-shift.x, dz = ankle.z-leg.a.p.z-shift.z;
-      const span = (leg.A+leg.B)*(action==='walk' ? .993 : 1);
+      const socket=jointOrigin(leg.a,pose);
+      const dx = ankle.x-socket.x-shift.x, dz = ankle.z-socket.z-shift.z;
+      const span = (leg.A+leg.B)*(action==='walk' ? (natural?.981:.993) : 1);
       const reachY = sqrt(Math.max(0,span*span-dx*dx-dz*dz));
-      const limit = ankle.y-leg.a.p.y+reachY;
+      const limit = ankle.y-socket.y+reachY;
       if (action==='walk') pelvisLimit = softMin(pelvisLimit,limit,.05*L);
       else shift.y = Math.min(shift.y,limit);
-      feet.push({ankle,leg,pitch:f.pitch});
+      feet.push({ankle,leg,pitch:f.pitch,socket});
     }
   }
   if (action==='walk') shift.y = softMin(shift.y,pelvisLimit,.05*L);
   if (feet.length) pose.feet=feet;
-  for (const {ankle,leg,pitch} of feet) {
-    reach(pose,leg,ankle.clone().sub(leg.a.p).sub(shift),V(0,0,1));
+  for (const {ankle,leg,pitch,socket} of feet) {
+    const pole=natural?V(0,0,1).applyQuaternion(Q(0,natural.yaw*.55)):V(0,0,1);
+    reach(pose,leg,ankle.clone().sub(socket).sub(shift),pole);
     pose.d[leg.c.name] = Q(pitch);
   }
 
-  pose.d.spine = Q(lean,twist,tilt);
-  pose.d.head = Q(lean+head,twist*.32,tilt*.37);
   for (const {arm,s} of limbs) {
     if (!arm) continue;
     let u = V(.142*s,-1,-.053), v = V(.03*s,-1,.174+.027*breath);
     if (walking) {
       const a = (run?.83:human?.29:.51)*cos(beat-.33)*s;
-      const bend = run?1.28:human?.22+.10*(.5+.5*cos(beat)*s):.39;
+      const bend = run?1.28:human?.22+.17*(.5-.5*cos(beat-.28)*s):.39;
       const upper = a+(run?.53:human?.035:.12);
-      u.set(.15*s,-cos(upper),-sin(upper));
-      v.set(-.10*s,-cos(upper-bend),-sin(upper-bend));
+      const spread=natural?.115+.023*sin(beat-.2)*s:.15;
+      u.set(spread*s,-cos(upper),-sin(upper));
+      v.set((natural?-.035:-.10)*s,-cos(upper-bend),-sin(upper-bend));
     } else if(action==='idle'&&human){
       const w=sin(t*.85+style*1.4), e=.5-.5*cos(t*.51+style);
       const bend=[.07,.16,.29,.12,.22,.13][style]||.07;
@@ -396,7 +451,7 @@ function transition(a,b,w,travel=0) {
   const d = {};
   for (const key of Object.keys(b.d)) d[key] = (a.d[key] || Q()).clone().slerp(b.d[key],w);
   for (const key of Object.keys(a.d)) if (!d[key]) d[key] = a.d[key].clone().slerp(Q(),w);
-  const pose = {shift:a.shift.clone().lerp(b.shift,w),turn:a.turn.clone().slerp(b.turn,w),d};
+  const pose = {shift:a.shift.clone().lerp(b.shift,w),turn:a.turn.clone().slerp(b.turn,w),d,soleRoll:a.soleRoll||b.soleRoll};
   // Interpolate in contact space for sit/stand and crouch. Slerp alone
   // sinks the foot through the floor as the hip drops.
   if (a.feet && b.feet) {
@@ -406,15 +461,22 @@ function transition(a,b,w,travel=0) {
       const point = a.feet[i].ankle.clone();
       point.z -= travel;
       point.lerp(ankle,w);
+      // An interpolated rotation plus an interpolated ankle height is not
+      // generally a valid sole contact. Avoid sinking the shoe during stops.
+      if(pose.soleRoll&&leg.sole){
+        const q=d[leg.c.name]||Q();
+        for(const offset of Object.values(leg.sole))point.y=Math.max(point.y,-offset.clone().applyQuaternion(q).y);
+      }
       // Lerp of the pelvis may exceed leg reach during the first run step.
       // Lower it once for both feet before solving either chain.
-      const dx = point.x-leg.a.p.x-pose.shift.x, dz = point.z-leg.a.p.z-pose.shift.z;
+      const socket=jointOrigin(leg.a,pose);
+      const dx = point.x-socket.x-pose.shift.x, dz = point.z-socket.z-pose.shift.z;
       const reachY = sqrt(Math.max(0,(leg.A+leg.B)**2-dx*dx-dz*dz));
-      pose.shift.y = Math.min(pose.shift.y,point.y-leg.a.p.y+reachY);
-      return {leg,ankle:point};
+      pose.shift.y = Math.min(pose.shift.y,point.y-socket.y+reachY);
+      return {leg,ankle:point,socket};
     });
-    for (const {leg,ankle} of pose.feet) {
-      reach(pose,leg,ankle.clone().sub(leg.a.p).sub(pose.shift),V(0,0,1));
+    for (const {leg,ankle,socket} of pose.feet) {
+      reach(pose,leg,ankle.clone().sub(socket).sub(pose.shift),V(0,0,1));
     }
   }
   return pose;

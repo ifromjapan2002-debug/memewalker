@@ -10,6 +10,13 @@
 - @pixiv/three-vrm、three-vrm-animation、three-vrm-core、three-vrm-materials-{hdr-emissive-multiplier,mtoon,v0compat}、three-vrm-node-constraint、three-vrm-springbone、types-vrm* 3.4.2 と types-vrmc-vrm-1.0 2.0.3 は MIT。https://github.com/pixiv/three-vrm
 - fflate 0.8.2 は MIT。https://github.com/101arrowz/fflate
 
+## 歩行モーションの実測参照
+
+- OpenSim experimental-marker inverse-kinematics example, `subject01_walk1_ik.mot` (OpenSim core、Apache License 2.0、Copyright (c) 2005-2017 Stanford University and the Authors). https://github.com/opensim-org/opensim-core/blob/main/OpenSim/Examples/Plugins/AnalysisPluginExample/TestPlugin/subject01_walk1_ik.mot
+- 元のモーションやモデルは同梱しません。Meme Walker の独自歩行に、実測例から対称化・丸め・正規化した少数のフーリエ係数を使用し、体格・接地に応じて再構成します。出典・加工方法: https://github.com/ifromjapan2002-debug/memewalker/blob/development/astra-native/docs/Walking.md
+- OpenSim is developed at Stanford University and supported by the US National Institutes of Health (U54 GM072970, P2C HD065690, U54 EB020405) and DARPA through the Warrior Web program. https://github.com/opensim-org/opensim-core/blob/main/NOTICE
+- OpenSim references: Delp et al., IEEE Transactions on Biomedical Engineering (2007); Seth et al., Procedia IUTAM (2011). Apache License 2.0 の本文は下記に収録しています。
+
 ## 関節推定と機械学習モデル
 
 - MediaPipe Tasks Vision（@mediapipe/tasks-vision 0.10.21 の JavaScript と WebAssembly） Apache License 2.0。配布物の JavaScript はアプリとまとめてビルドしています。https://github.com/google-ai-edge/mediapipe/tree/v0.10.21
