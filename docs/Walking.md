@@ -12,7 +12,7 @@ OpenSim's experimental-marker inverse kinematics tutorial example
 2005–2017 Stanford University and the Authors, is available in the OpenSim core
 repository with its [Apache 2.0 license](https://github.com/opensim-org/opensim-core/blob/main/LICENSE.txt)
 and [NOTICE](https://github.com/opensim-org/opensim-core/blob/main/NOTICE).
-See the [OpenSim tutorial](https://github.com/opensim-org/opensim-models/blob/master/Tutorials/doc/Tutorial%203%20-%20Scaling%2C%20Inverse%20Kinematics%2C%20and%20Inverse%20Dynamics.html)
+See the [OpenSim tutorial](https://github.com/opensim-org/opensim-models/blob/master/Tutorials/doc/Tutorial%2B3%2B-%2BScaling%252C%2BInverse%2BKinematics%252C%2Band%2BInverse%2BDynamics.html)
 for the experimental-marker inverse kinematics workflow. The [ground-reaction
 force example](https://github.com/opensim-org/opensim-models/blob/master/Pipelines/Gait2392_Simbody/subject01_walk1_grf.mot)
 was consulted to locate left foot contacts (approximately 1.250 and 2.463
