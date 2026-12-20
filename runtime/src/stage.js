@@ -13,6 +13,27 @@ export function stride(x,y,yaw,run,height,dt){
   const distance=dt*length*(run?1.65:0.70)
   return {heading,distance,x:height*distance*Math.sin(heading),z:height*distance*Math.cos(heading)}
 }
+
+// Turn along the short arc. Keep displacement on the requested path so a
+// smoothed turn cannot steer the actor sideways into a neighbouring obstacle.
+export function steerStep(yaw,target,metres,dt,previousSpeed=0){
+  const error=Math.atan2(Math.sin(target-yaw),Math.cos(target-yaw))
+  const limit=Math.min(.5,7.5*dt)
+  const turn=Math.sign(error)*Math.min(limit,Math.abs(error)*(1-Math.exp(-20*dt)))
+  const remaining=error-turn
+  const aligned=Math.max(0,Math.cos(remaining))
+  const desired=dt>0?metres/dt:0
+  const speed=Math.min(desired,previousSpeed+(desired-previousSpeed)*(1-Math.exp(-16*dt)))
+  const distance=speed*dt*aligned*aligned
+  return {yaw:yaw+turn,remaining,distance,x:Math.sin(target)*distance,z:Math.cos(target)*distance}
+}
+
+// Separate entry/exit thresholds keep tracking noise at the follow point
+// from repeatedly restarting the first step. Approach stops at its own gap.
+export function companionDistance(mode,len,gap,walking){
+  if(mode==='approach')return Math.max(0,len-gap)
+  return len>(walking?.18:.24)?len-.18:0
+}
 export function lane(index,count,mode,spacing){
   if(mode==='original') return [0,0]
   const columns=mode==='rows'?Math.ceil(count/2):count

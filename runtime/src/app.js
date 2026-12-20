@@ -4,7 +4,7 @@ import {loadModel} from './assets.js'
 import {createDemo,createDriver} from './motion.js'
 import {openStudio,sampleStudio} from './studio.js'
 import {saveSet,loadSet,forgetSet} from './library.js'
-import {advance,prepare,stride,validFrame} from './stage.js'
+import {advance,companionDistance,prepare,steerStep,stride,validFrame} from './stage.js'
 import {members,extension} from './archive.js'
 
 import {createRoom,makeOccluder,makeGuides,inside} from './spatial.js'
@@ -74,7 +74,7 @@ ring.rotation.x=-Math.PI/2
 ring.position.y=.001
 group.add(ring)
 const actions={idle:'待機',wave:'手を振る',bow:'お辞儀',clap:'拍手',cheer:'バンザイ',squat:'しゃがむ',sit:'座る',sleep:'寝る',dance:'ダンス',external:'読込モーション',ai:'生成した動作',kiss:'キスの仕草',pat:'頭をなでる仕草'}
-let cast=[],action='idle',time=0,playing=true,travel=0,run=false,clip=null
+let cast=[],action='idle',time=0,playing=true,walkSpeed=0,run=false,clip=null
 let frame=null,preview=!native,split=false,busy=false,recording=false
 let companion='off',lookAtUser=false,gesture='kiss',approachFor=null
 const pad={x:0,y:0,at:0,connected:false}
@@ -629,7 +629,7 @@ function home(){
   group.position.set(0,0,0)
   $('yaw').value=0
   $('lift').value=0
-  travel=0
+  walkSpeed=0
   labels()
 }
 on('home',home)
@@ -733,6 +733,7 @@ function syncCompanion(){
   $('gaze').checked=lookAtUser
 }
 function stopCompanion(){
+  walkSpeed=0
   companion='off';approachFor=null
   if(['walk','run','kiss','pat'].includes(action))change('idle')
   syncCompanion()
@@ -745,9 +746,8 @@ function startCompanion(mode,after=null){
   if(!context().boxes.some(b=>b.kind==='floor'))return notify('先に「交流」で移動できる床を登録してください')
   manual()
   const leader=actorAt(cast[0],0,placement())
-  group.position.x=leader.x
-  group.position.z=leader.z
-  cast[0].slot=cast[0].chair=null
+  centreLeader(leader)
+  walkSpeed=0
   companion=mode;approachFor=after;lookAtUser=true;change('idle');syncCompanion()
 }
 $('gaze').onchange=()=>{lookAtUser=$('gaze').checked}
@@ -864,6 +864,15 @@ function positionCamera(){
   }
   camera.updateMatrixWorld(true)
 }
+// After autonomous movement, turn about the actor rather than the old
+// formation origin. Preserve both the world position and the facing angle.
+function centreLeader(leader){
+  group.position.x=leader.x
+  group.position.z=leader.z
+  group.rotation.y=leader.yaw
+  heading=leader.yaw-T.MathUtils.degToRad(+$('yaw').value)
+  cast[0].slot=cast[0].chair=null
+}
 function update(dt){
   clearance.restore()
   const view=camera.matrixWorld.elements
@@ -874,13 +883,16 @@ function update(dt){
   const x=touch?stick.x:activePad?pad.x:0,y=touch?stick.y:activePad?pad.y:0
   const valid=tracking()&&!switching&&!pending
   const env=context()
-  const move=(dx,dz,angle,requireFloor)=>{
-    const next=formationStep(cast,placement(),dx,dz,angle,{
+  let moved=0
+  const move=(metres,angle,requireFloor)=>{
+    const step=steerStep(group.rotation.y,angle,metres,dt,walkSpeed)
+    const next=formationStep(cast,placement(),step.x,step.z,step.yaw,{
       boxes:env.boxes,user:preview?null:env.user,split,requireFloor
     })
     if(!next)return false
     heading=next.yaw-yaw
     group.position.x=next.x;group.position.z=next.z
+    moved=step.distance
     return true
   }
   if(!valid)clearInput()
@@ -897,33 +909,35 @@ function update(dt){
     const tx=companion==='follow'?px+view[0]*gap+view[8]*gap*.35:px
     const tz=companion==='follow'?pz+view[2]*gap+view[10]*gap*.35:pz
     const vx=tx-group.position.x,vz=tz-group.position.z,len=Math.hypot(vx,vz)
-    const step=Math.min(Math.max(0,len-(companion==='approach'?gap:.18)),dt*Math.min(.8,pace*.52))
+    const step=Math.min(companionDistance(companion,len,gap,action==='walk'),dt*Math.min(.8,pace*.52))
     if(step>.00001&&dist>gap*.8){
-      if(move(vx/len*step,vz/len*step,Math.atan2(vx,vz),true)){
-        if(action!=='walk')change('walk')
-        travel+=step
+      if(move(step,Math.atan2(vx,vz),true)){
+        if(moved>0&&action!=='walk')change('walk')
+        else if(!moved&&action==='walk')change('idle')
       }else{
         stopCompanion()
         notify('床の範囲または障害物を確認してください')
       }
     }else{
       if(action==='walk')change('idle')
-      if(dist>.02)heading=Math.atan2(dx,dz)-yaw
-      if(companion==='approach'){
+      const turn=steerStep(group.rotation.y,dist>.02?Math.atan2(dx,dz):group.rotation.y,0,dt)
+      heading=turn.yaw-yaw
+      if(companion==='approach'&&Math.abs(turn.remaining)<.08){
         const next=approachFor;companion='off';approachFor=null;syncCompanion()
         if(next)change(next)
       }
     }
   }
   if(walk&&action!=='jump'){
-    const desired=run?'run':'walk'
     if($('mode').value!=='manual')manual()
-    if(cast.some(a=>a.chair))regroup()
-    if(move(walk.x,walk.z,walk.heading,false)){
+    if(cast.length===1&&cast[0].slot)centreLeader(env.actors[0])
+    else if(cast.some(a=>a.chair))regroup()
+    if(move(walk.distance*pace,walk.heading,false)){
+      const desired=moved>0?(run?'run':'walk'):'idle'
       if(action!==desired||!playing)change(desired)
-      travel+=walk.distance*pace
     }else if(action==='walk'||action==='run')change('idle')
   }else if((companion==='off'&&(action==='walk'||action==='run'))||(action==='jump'&&time>=.94)||(['kiss','pat'].includes(action)&&time>=2.6))change('idle')
+  walkSpeed=dt>0?moved/dt:0
   if(sheet.open&&duration()&&!$('moves').hidden)showTime()
   if(playing){
     const state=advance(time,dt,1,duration(),$('loop').checked)
@@ -968,13 +982,20 @@ function update(dt){
     const preset=$('idleStyle').value
     const style=preset==='auto'?i%6:+preset
     const current=liveMotion?.action||pose?.action||(a.chair&&action==='idle'?'sit':action==='external'?'idle':action)
+    // Integrate accepted motion in each actor's own heights. Switching
+    // control modes or resizing must not rescale the entire walk history.
+    if(current==='walk'||current==='run'){
+      const before=env.actors[i]
+      const metres=pose?Math.hypot(pose.x-before.x,pose.z-before.z):moved
+      a.walkDistance=(a.walkDistance||0)+metres/size
+    }
     const look=pose?.gaze
     const goal=look?new T.Vector3(look.x,look.y,look.z).add(origin):lookAtUser?new T.Vector3(view[12],view[13],view[14]):null
     const gaze=goal&&valid&&['idle','kiss','pat','walk','sit','wave','clap','cheer'].includes(current)?a.root.worldToLocal(goal):null
     const contact=pose?.seat||a.chair?.seat||seat||floorOffset
     const backrest=current==='sit'?backSupport(actorAt(a,i,config),contact||size*a.driver.seatHeight,env.boxes):0
     if(!external)a.driver.pose({action:current,time:liveMotion?.time??pose?.time??(current==='idle'?time+i*.83:time),
-      dt,distance:pose?.distance??travel/size,ai:liveMotion?.ai||ai,style,gaze,
+      dt,distance:a.walkDistance||0,ai:liveMotion?.ai||ai,style,gaze,
       expression:liveMotion?.expression||pose?.expression,seat:contact/size,backrest})
     return {current,external}
   })

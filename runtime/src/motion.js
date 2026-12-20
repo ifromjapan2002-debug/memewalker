@@ -126,19 +126,29 @@ export function apply(actor,rig,pose) {
 }
 const temp = new Quaternion();
 
-function strideTarget(phase,stride,running) {
+function strideTarget(phase,stride,running,human) {
   const stance = running ? .39 : .6;
   const u = clamp((phase-stance)/(1-stance),0,1);
   // A Hermite return path preserves horizontal velocity at heel strike / toe-off.
   const swing = sin(PI*u);
-  const pitch = (running ? .97 : .48)*swing*cos(PI*u);
+  // Walking: zero vertical and angular speed at both ends of the swing.
+  // Bound toe/heel rotation by available clearance even on short legs.
+  const lift = stride*(running ? .15 : human ? .067 : .075)*swing*swing*(1+.28*cos(PI*u));
+  const pitch = running ? .97*swing*cos(PI*u) :
+    Math.min(.57,stride*.58)*swing*swing*cos(PI*u);
   return {
     z: stride*(.5*stance-phase+smooth(u)),
     // Reserve toe/heel clearance where ankle pitch changes near contact.
-    y: Math.max(stride*(running ? .15 : .075)*swing*swing*(1+.28*cos(PI*u)),
-      (pitch>0 ? .114 : -.06)*sin(pitch)),
+    y: running ? Math.max(lift,(pitch>0 ? .114 : -.06)*sin(pitch)) : lift,
     pitch
   };
+}
+
+// A continuously differentiable minimum that never exceeds either bound.
+// Keep a small knee bend: the IK bend angle is singular at full extension.
+function softMin(a,b,width) {
+  const overlap = Math.max(0,width-Math.abs(a-b));
+  return Math.min(a,b)-overlap*overlap/(4*width);
 }
 
 function strideLength(rig,run,human) {
@@ -164,7 +174,11 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,support=0) {
   const squat = action==='squat';
   if (walking) {
     shift.x = (run?.022:.045)*L*sin(beat-.27);
-    shift.y = L*(run ? -.086-.119*cos(beat*2-2.1) : -.034-.025*cos(beat*2-.3));
+    // Anticipate the reach needed at double support (phase .05 and .55).
+    // The longer the stride relative to the leg, the lower the pelvis.
+    const drop = L-sqrt(Math.max(0,L*L-(.30*stride)**2));
+    shift.y = run ? L*(-.086-.119*cos(beat*2-2.1)) :
+      -.020*L-drop*(.5+.5*cos(beat*2-.2*PI));
     lean = run?.235:human?.028:.058;
     twist = (run?.19:human?.075:.094)*cos(beat-.35);
     tilt = (human?-.027:-.043)*sin(beat);
@@ -224,9 +238,10 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,support=0) {
   }
 
   const feet = [];
+  let pelvisLimit = Infinity;
   for (const {leg,s} of limbs) {
     if (!leg) continue;
-    const f = walking ? strideTarget((phase+(s<0?.5:0))%1,stride,run) : {z:0,y:0,pitch:0};
+    const f = walking ? strideTarget((phase+(s<0?.5:0))%1,stride,run,human) : {z:0,y:0,pitch:0};
     const ankle = leg.c.p.clone();
     ankle.z += f.z;
     ankle.y += f.y;
@@ -244,11 +259,15 @@ function procedural(rig,action,t,distance,seat,style=0,human=false,support=0) {
     }
     if (action!=='sleep') {
       const dx = ankle.x-leg.a.p.x-shift.x, dz = ankle.z-leg.a.p.z-shift.z;
-      const reachY = sqrt(Math.max(0,(leg.A+leg.B)**2-dx*dx-dz*dz));
-      shift.y = Math.min(shift.y, ankle.y-leg.a.p.y+reachY);
+      const span = (leg.A+leg.B)*(action==='walk' ? .993 : 1);
+      const reachY = sqrt(Math.max(0,span*span-dx*dx-dz*dz));
+      const limit = ankle.y-leg.a.p.y+reachY;
+      if (action==='walk') pelvisLimit = softMin(pelvisLimit,limit,.05*L);
+      else shift.y = Math.min(shift.y,limit);
       feet.push({ankle,leg,pitch:f.pitch});
     }
   }
+  if (action==='walk') shift.y = softMin(shift.y,pelvisLimit,.05*L);
   if (feet.length) pose.feet=feet;
   for (const {ankle,leg,pitch} of feet) {
     reach(pose,leg,ankle.clone().sub(leg.a.p).sub(shift),V(0,0,1));
